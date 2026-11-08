@@ -1,6 +1,7 @@
 # GANSS 屏幕工具 —— Windows 原生版（C# + WPF）
 
-给 GANSS GS3108T-PRO 键盘的 240×135 TFT 屏幕换图。**纯 .NET，原生 WPF 界面**，
+给 GANSS 带屏键盘的 TFT 屏幕换图（当前真机验证型号：**GS3108T-PRO**，240×135）。
+**纯 .NET，原生 WPF 界面**，
 不依赖 Python、hidapi、pywin32 或 libusb：设备通过 SetupAPI 枚举，报告通过
 `hid.dll` 的 `HidD_SetFeature` / `HidD_GetFeature`，批量数据通过 `kernel32` 的
 `ReadFile` / `WriteFile`（Overlapped I/O 实现超时）。
@@ -19,9 +20,10 @@
 | 项目 | 作用 |
 | --- | --- |
 | `GanssOpenDriver.Core` | **核心库**（提供接口）。不含界面，可被任何 .NET 程序引用。 |
+| ├ `Profiles.cs` | 内置型号表（VID/PID、屏幕尺寸、头部长度、最大帧数）。 |
 | ├ `Protocol.cs` | 帧缓冲打包、RGB565、有线 / 2.4G 数据包（平台无关）。 |
 | ├ `Hid.cs` | Windows 原生 HID 后端（SetupAPI + hid.dll + kernel32）。 |
-| ├ `Images.cs` | 用 WPF `BitmapDecoder` 解码图片并统一成 240×135 RGB888。 |
+| ├ `Images.cs` | 用 WPF `BitmapDecoder` 解码图片并统一成型号屏幕尺寸的 RGB888。 |
 | └ `Api.cs` | 高层接口 `ListDevices` / `FindTarget` / `UploadImage` / `SendCommand`。 |
 | `GanssOpenDriver.Wpf` | **图形界面**（WPF 窗口）。 |
 | `GanssOpenDriver.Cli` | 命令行前端 `ganss-open-driver`（脚本化 / 真机验证）。 |
@@ -82,19 +84,23 @@ dotnet test  GanssOpenDriver.Tests        # 纯 net8.0，任何平台可跑
 dotnet run --project GanssOpenDriver.Wpf
 ```
 
-刷新设备 → 选择图片 → 选择连接方式 → 设置槽位 / 延迟 / 最大帧数 → 开始上传。
+刷新设备 → 选择型号 → 选择图片 → 选择连接方式 → 设置槽位 / 延迟 / 最大帧数
+→ 开始上传。
 
 ### 命令行
 
 ```powershell
-ganss-open-driver list
-ganss-open-driver probe --mode usb
-ganss-open-driver upload 图片.gif --mode auto --slot 1
+ganss-open-driver list                          # 只列已知型号的设备
+ganss-open-driver list --all                    # 列出全部 HID 接口
+ganss-open-driver probe --mode usb --profile GS3108T-PRO
+ganss-open-driver upload 图片.gif --mode auto --slot 1 --profile GS3108T-PRO
 ganss-open-driver upload 图片.png --stretch --dry-run
 ```
 
-`upload` 选项：`--mode auto|usb|2.4g`、`--slot N`、`--delay MS`、
-`--max-frames N`、`--stretch`、`--no-verify`、`--dry-run`。
+`upload` 选项：`--mode auto|usb|2.4g`、`--profile 型号`、`--slot N`、
+`--delay MS`、`--max-frames N`、`--stretch`、`--no-verify`、`--dry-run`。
+`probe` 也支持 `--profile`。不指定 `--profile` 时按设备 VID/PID 自动识别型号。
+新增型号时往 `GanssOpenDriver.Core/Profiles.cs` 的 `Builtin` 表里加一条即可。
 
 ---
 
@@ -130,7 +136,8 @@ Console.WriteLine(Convert.ToHexString(resp));
 | 功能 | 状态 |
 | --- | --- |
 | 三个工程编译 | ✅ Linux 交叉编译通过（0 警告 0 错误） |
-| 协议层回归测试 | ✅ 7/7 通过，与已验证的 Python 实现逐字节一致 |
+| 协议层回归测试 | ✅ 8/8 通过，与已验证的 Python 实现逐字节一致 |
+| 内置型号表 / `--profile` | ✅ 编译 0 警告，`list --all` / `probe --profile` / `upload --profile` 已接线 |
 | 设备枚举 / `list` | ⚠️ 已实现，待 Windows 真机验证 |
 | 有线模式屏幕上传 | ⚠️ 已实现，待 Windows 真机验证 |
 | 2.4G 模式屏幕上传 | ⚠️ 已实现，待 Windows 真机验证 |

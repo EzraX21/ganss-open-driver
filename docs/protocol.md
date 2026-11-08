@@ -1,7 +1,7 @@
 # GANSS 带屏键盘屏幕上传协议
 
-这份文档是 **Linux（C + GTK4）** 与 **Windows（C# + WPF）** 两个原生实现的共同
-事实来源。内容来自对官方 `DeviceDriver.exe` 的静态分析，属于社区实现。
+这份文档是 **Python**、**Linux（C + GTK4）** 与 **Windows（C# + WPF）** 三套
+实现的共同事实来源。内容来自对官方 `DeviceDriver.exe` 的静态分析，属于社区实现。
 
 > 本工具只写屏幕内容，**不刷固件**、不修改官方程序。
 
@@ -18,9 +18,11 @@ GS3108T-PRO 固件借用 Apple 的 VID/PID：
 | `0x0C45` | `0x8009` | Sonix SN8F2250 ISP（固件升级用，本工具不碰） |
 | `0x0C45` | `0x8801` | Sonix SN8F2250 ISP（备用） |
 
-判定“厂商接口”的通用条件：`usage_page >= 0xFF00`。多型号支持由
-`ganss_open_driver/profiles.py` 描述；同一组 VID/PID 可能被多个型号共用，
-这时用产品字符串（`product_names`）区分。
+判定“厂商接口”的通用条件：`usage_page >= 0xFF00`。多型号支持由三套实现各自的
+**内置型号表**描述：Python 的 `ganss_open_driver/profiles.py`、C 的
+`linux-gtk/src/profiles.c`、C# 的 `windows-wpf/GanssOpenDriver.Core/Profiles.cs`。
+同一组 VID/PID 可能被多个型号共用，这时用产品字符串（Python 的
+`product_names`）区分。
 
 ### 型号参数
 
@@ -30,8 +32,13 @@ GS3108T-PRO 固件借用 Apple 的 VID/PID：
 | --- | --- | --- | --- |
 | GS3108T-PRO | 240×135 | `0x100` | 108 |
 
-自定义型号可以用 `--profile @型号.json` 覆盖这些值；底层 USB / 2.4G 命令与
-数据包格式不变。
+新增型号有三种方式：
+
+- 往上面三张内置表里加一条（随代码分发，三套实现都适用）；
+- **仅 Python 版**额外支持用 `--profile @型号.json` 加载自定义型号文件，无需改代码；
+- 先用 `list --all` 确认设备的 VID/PID、报告长度和产品名，再填表。
+
+无论哪种方式，型号参数都只影响**打包几何**，底层 USB / 2.4G 命令与数据包格式不变。
 
 ---
 

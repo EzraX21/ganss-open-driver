@@ -156,8 +156,12 @@ int ganss_open_driver_list_devices(ganss_open_driver_device_list *out, int only_
     out->count = 0;
 
     glob_t g;
-    if (glob("/sys/class/hidraw/hidraw*", 0, NULL, &g) != 0) {
-        ganss_open_driver_set_error(err, "没有找到任何 hidraw 设备");
+    int gr = glob("/sys/class/hidraw/hidraw*", 0, NULL, &g);
+    if (gr != 0) {
+        /* 没有设备是正常情况（CI、未插键盘），返回空列表而不是错误。 */
+        if (gr == GLOB_NOMATCH)
+            return 0;
+        ganss_open_driver_set_error(err, "枚举 hidraw 设备失败（glob=%d）", gr);
         return -1;
     }
 
