@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=GANSS Screen
+Name[zh_CN]=GANSS 屏幕换图
+Comment=Upload images to the GANSS GS3108T-PRO keyboard screen
+Comment[zh_CN]=给 GANSS GS3108T-PRO 键盘屏幕换图
+Exec=ganssctl-gtk
+Icon=input-keyboard
+Categories=Utility;Settings;HardwareSettings;
+Keywords=GANSS;GS3108T;keyboard;screen;HID;
+Terminal=false
+StartupNotify=true

@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# 从官方配置工具提取的示例 GIF（版权归厂商，不随仓库分发）
+samples/official.gif
+
+# .NET 构建产物
+[Bb]in/
+[Oo]bj/
+*.user
+
+# Linux 原生构建产物
+linux-gtk/ganssctl-gtk
+linux-gtk/ganssctl-cli
+build.log

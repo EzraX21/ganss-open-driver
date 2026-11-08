@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ganssctl"
+version = "2.0.0"
+description = "GANSS GS3108T-PRO TFT screen uploader for Linux and Windows (no firmware flashing)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Unspecified" }
+keywords = ["ganss", "gs3108t-pro", "hid", "hidraw", "tft", "keyboard"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Topic :: Utilities",
+]
+dependencies = []
+
+[project.scripts]
+ganssctl = "ganss.ui:main"
+
+[tool.setuptools]
+packages = ["ganss"]

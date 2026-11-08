@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 核心库：协议 + HID + 图片 + 高层接口，不含任何界面代码。
+       使用 WPF 的 BitmapDecoder 解码图片，因此需要 UseWPF 与 Windows 目标。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>GanssCtl.Core</AssemblyName>
+    <RootNamespace>GanssCtl.Core</RootNamespace>
+  </PropertyGroup>
+
+</Project>

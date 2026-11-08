@@ -1,0 +1,90 @@
+name: CI
+
+# 每次推送 / PR 都跑：三套实现分别编译与测试。
+# 打 tag 时的打包与发布见 release.yml。
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python 版（打包 + 冒烟测试）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 语法检查
+        run: python -m compileall -q ganss ganssctl.py tests
+
+      - name: Windows 后端结构冒烟测试
+        run: python3 tests/test_windows_backend.py
+
+      - name: 构建 sdist 与 wheel
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux 原生版（C + GTK4）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装构建依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libgtk-4-dev libadwaita-1-dev libgdk-pixbuf-2.0-dev
+
+      - name: 编译（0 警告要求）
+        run: |
+          set -o pipefail
+          make -C linux-gtk clean all 2>&1 | tee build.log
+          if grep -q 'warning:' build.log; then
+            echo "::error::编译产生警告，请修复"
+            exit 1
+          fi
+
+      - name: 冒烟测试（枚举，CI 无设备应正常返回）
+        run: ./linux-gtk/ganssctl-cli list
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-binaries
+          path: |
+            linux-gtk/ganssctl-gtk
+            linux-gtk/ganssctl-cli
+          if-no-files-found: error
+
+  windows:
+    name: Windows 原生版（C# + WPF）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: 编译
+        run: dotnet build windows-wpf/GanssCtl.sln -c Release
+
+      - name: 协议层回归测试
+        run: dotnet test windows-wpf/GanssCtl.Tests/GanssCtl.Tests.csproj -c Release
