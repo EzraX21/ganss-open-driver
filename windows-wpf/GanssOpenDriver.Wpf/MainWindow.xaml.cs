@@ -14,6 +14,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        foreach (var p in Profiles.All)
+            ProfileBox.Items.Add($"{p.Key}（{p.ScreenW}x{p.ScreenH}）");
+        ProfileBox.SelectedIndex = 0;
         OnRefresh(this, new RoutedEventArgs());
         AppendLog("就绪。选择图片后点击“开始上传”。");
         AppendLog("提示：本工具只写屏幕内容，不刷固件。若 USB 模式无法打开设备，"
@@ -36,6 +39,16 @@ public partial class MainWindow : Window
         2 => "2.4g",
         _ => "auto",
     };
+
+    private DeviceProfile SelectedProfile
+    {
+        get
+        {
+            var all = Profiles.All;
+            int i = ProfileBox.SelectedIndex;
+            return i >= 0 && i < all.Count ? all[i] : Profiles.Default;
+        }
+    }
 
     private static bool TryInt(TextBox box, int fallback, out int value) =>
         int.TryParse(box.Text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture,
@@ -84,12 +97,13 @@ public partial class MainWindow : Window
     {
         try
         {
-            Api.FindTarget(ModeString, out var ctrl, out var bulk);
+            var profile = SelectedProfile;
+            Api.FindTarget(ModeString, out var ctrl, out var bulk, profile);
             using var ch = Hid.OpenFeature(ctrl.Path);
             Api.SendCommand(ch, 0x18, ReadOnlySpan<byte>.Empty, out var resp, 3, 1000);
 
             string hex = string.Join(" ", resp.Take(16).Select(b => b.ToString("x2")));
-            AppendLog($"接口 {ctrl.Path}");
+            AppendLog($"型号 {profile.Key}，接口 {ctrl.Path}");
             AppendLog($"  -> {hex}");
             if (Protocol.ResponseOk(resp))
                 AppendLog($"  magic={resp[0]:x2} opcode={resp[1]:x2} status=01(OK)  ✓ 有应答");
@@ -114,9 +128,10 @@ public partial class MainWindow : Window
             return;
         }
 
+        var profile = SelectedProfile;
         TryInt(SlotBox, 1, out int slot);
         TryInt(DelayBox, 0, out int delay);
-        TryInt(MaxFramesBox, Protocol.MaxFrames, out int maxFrames);
+        TryInt(MaxFramesBox, profile.MaxFrames, out int maxFrames);
         bool stretch = StretchBox.IsChecked == true;
         string mode = ModeString;
 
@@ -132,7 +147,7 @@ public partial class MainWindow : Window
         RefreshButton.IsEnabled = false;
         Progress.Value = 0;
         SetStatus("准备…");
-        AppendLog($"开始上传：{_imagePath}（模式 {mode}，槽位 {slot}）");
+        AppendLog($"开始上传：{_imagePath}（型号 {profile.Key}，模式 {mode}，槽位 {slot}）");
 
         var progress = new Progress<(string stage, int done, int total)>(p =>
         {
@@ -144,7 +159,7 @@ public partial class MainWindow : Window
         {
             var result = await Task.Run(() =>
                 Api.UploadImage(_imagePath, mode, slot, delay, maxFrames, stretch,
-                    verify: true,
+                    verify: true, profile: profile,
                     progress: (s, d, t) => ((IProgress<(string, int, int)>)progress).Report((s, d, t))));
 
             Progress.Value = 1;

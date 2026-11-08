@@ -147,10 +147,7 @@ static int natural_cmp(const void *a, const void *b)
 
 static int known_vid(uint16_t vid, uint16_t pid)
 {
-    return (vid == 0x05AC && pid == 0x024F) ||
-           (vid == 0x32C2 && pid == 0x0066) ||
-           (vid == 0x0C45 && pid == 0x8009) ||
-           (vid == 0x0C45 && pid == 0x8801);
+    return ganss_open_driver_known_vidpid(vid, pid);
 }
 
 int ganss_open_driver_list_devices(ganss_open_driver_device_list *out, int only_known, char **err)
@@ -253,7 +250,10 @@ int ganss_open_driver_list_devices(ganss_open_driver_device_list *out, int only_
 
     if (count == 0) {
         free(arr);
-        ganss_open_driver_set_error(err, "没有找到 GS3108T-PRO / 2.4G 接收器");
+        if (only_known)
+            ganss_open_driver_set_error(err, "没有找到已知型号的 GANSS 设备");
+        else
+            ganss_open_driver_set_error(err, "没有找到任何 HID 接口");
         return -1;
     }
     out->items = arr;
@@ -284,14 +284,9 @@ void ganss_open_driver_device_free(ganss_open_driver_device *dev)
 
 const char *ganss_open_driver_device_name(const ganss_open_driver_device *dev)
 {
-    if (dev->vid == 0x05AC && dev->pid == 0x024F)
-        return "GS3108T-PRO";
-    if (dev->vid == 0x32C2 && dev->pid == 0x0066)
-        return "2.4G 接收器";
-    if (dev->vid == 0x0C45 && dev->pid == 0x8009)
-        return "Sonix ISP (8009)";
-    if (dev->vid == 0x0C45 && dev->pid == 0x8801)
-        return "Sonix ISP (8801)";
+    const char *name = ganss_open_driver_name_for_vidpid(dev->vid, dev->pid);
+    if (name)
+        return name;
     return dev->product ? dev->product : "";
 }
 

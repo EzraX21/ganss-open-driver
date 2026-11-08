@@ -1,6 +1,6 @@
 # ganss-open-driver
 
-在 **Linux** 和 **Windows** 上给 GANSS GS3108T-PRO 键盘的 240×135 TFT 屏幕换图，
+在 **Linux** 和 **Windows** 上给 GANSS 带屏键盘的 TFT 屏幕换图（当前真机验证型号：**GS3108T-PRO**，240×135），
 **不刷固件、不使用 Wine、不修改官方 Windows 程序**，只调用固件里已有的 HID 接口。
 
 工具用 Python 标准库实现，两个平台各自走原生 HID API：
@@ -21,9 +21,13 @@
 
 | 实现 | 语言 / 界面 | 入口 | 说明 |
 | --- | --- | --- | --- |
-| **Python 版** | Python 3 标准库，命令行 + 中文交互菜单 | `ganss-open-driver.py` | 参考实现，Linux 真机验证最完整 |
+| **Python 版** | Python 3 标准库，命令行 + 中文交互菜单 | `ganss-open-driver.py` | 参考实现，支持多型号 / 自定义型号，Linux 真机验证最完整 |
 | **Linux 原生版** | C + GTK4 + libadwaita，原生图形界面 | `linux-gtk/` | 不依赖 Python；另有 `ganss-open-driver-cli` |
 | **Windows 原生版** | C# + WPF（.NET 8），原生图形界面 | `windows-wpf/` | 不依赖 Python；另有 `ganss-open-driver` 命令行 |
+
+三套实现都支持**内置型号表**（当前为 GS3108T-PRO），并可用 `--profile` 指定
+型号。**Python 版**还支持用 JSON 文件描述尚未内置的型号；C/GTK 与 C#/WPF 新增
+型号时需要修改各自的 `profiles.c` / `Profiles.cs` 表。
 
 后两套是“一个文件提供接口、一个文件做交互界面”的标准分层：
 
@@ -60,12 +64,64 @@
 ## 功能
 
 - **屏幕换图**：把 GIF / PNG 上传到键盘 TFT，支持多帧动画与逐帧延迟。
+- **多型号**：内置 GS3108T-PRO；用 `--profile` 选择型号，或用 JSON 文件描述
+  尚未内置的型号（VID/PID、屏幕尺寸、缓冲区头部、最大帧数）。
 - **两种连接方式**：有线 USB（4096 字节批量通道）与 2.4G（32 字节流式通道）。
 - **纯标准库**：GIF / PNG 由内置解码器处理，不需要 Pillow、ImageMagick 或 hidapi。
 - **原生 HID**：Linux 直接操作 `/dev/hidraw*`，Windows 直接调用 `hid.dll` / `kernel32`。
 - **交互式界面**：不带参数运行会进入中文菜单，适合日常使用。
-- **命令行**：`list` / `probe` / `raw` / `init` / `lcd-upload` / `udev`，方便脚本化。
+- **命令行**：`list` / `probe` / `raw` / `init` / `lcd-upload` / `udev` / `profiles`，方便脚本化。
 - **安全回滚**：保留上传官方示例 GIF 的入口；上传前可 `--dry-run` 检查数据。
+
+---
+
+## 支持型号
+
+| 型号 | 有线 VID/PID | 2.4G VID/PID | 屏幕 | 最大帧数 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| **GS3108T-PRO** | `05ac:024f` | `05ac:024f`（键盘）/ `32c2:0066`（接收器） | 240×135 | 108 | ✅ Linux 真机验证 |
+
+```bash
+python3 ganss-open-driver.py profiles                 # 查看内置型号
+python3 ganss-open-driver.py lcd-upload x.gif --profile GS3108T-PRO
+```
+
+### 添加尚未内置的型号
+
+准备一个 JSON 文件（字段含义见下表），然后用 `--profile @文件` 加载：
+
+```json
+{
+  "key": "MY-KEYBOARD",
+  "name": "My GANSS Keyboard",
+  "usb": "05ac:024f",
+  "wireless": "05ac:024f",
+  "receiver": "32c2:0066",
+  "product_names": ["MY-KEYBOARD"],
+  "screen_width": 240,
+  "screen_height": 135,
+  "max_frames": 108,
+  "head": 256
+}
+```
+
+```bash
+python3 ganss-open-driver.py lcd-upload x.gif --profile @my-keyboard.json
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `key` | 是 | 稳定标识，命令行里显示的名字 |
+| `name` | 是 | 展示名 |
+| `usb` / `wireless` / `receiver` | 否 | `"05ac:024f"` 或 `[0x05ac, 0x024f]` |
+| `product_names` | 否 | 产品字符串关键字；同一 VID/PID 有多个型号时用来区分 |
+| `screen_width` / `screen_height` | 否 | 屏幕分辨率，默认 240×135 |
+| `max_frames` | 否 | 最大帧数，默认 108；不能超过 `head - 1` 和 255 |
+| `head` | 否 | 缓冲区头部长度，默认 256（`0x100`）；不能小于 2 |
+
+如果不确定 VID/PID 或报告长度，先运行 `python3 ganss-open-driver.py list --all`
+查看当前接口。自定义型号只影响**打包参数**，底层 USB / 2.4G 协议必须与
+GS3108T-PRO 兼容。
 
 ---
 
@@ -79,7 +135,7 @@
 ```
 偏移 0x000        1 字节     帧数 n（最大 108）
 偏移 0x001..0x0FF 255 字节   每帧延迟，单位 2ms（写入 max(1, 毫秒/2)）
-偏移 0x100 起     每帧 240×135×2 字节，RGB565 小端
+偏移 0x100 起     每帧 W×H×2 字节，RGB565 小端（默认 240×135）
 ```
 
 RGB565 转换：
@@ -168,10 +224,13 @@ sudo udevadm trigger
 
 ```udev
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", MODE="0660", GROUP="wheel"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32c2", ATTRS{idProduct}=="0066", MODE="0660", GROUP="wheel"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", MODE="0660", GROUP="wheel"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8801", MODE="0660", GROUP="wheel"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32c2", ATTRS{idProduct}=="0066", MODE="0660", GROUP="wheel"
 ```
+
+规则由型号表自动生成；新增型号后重新运行 `python3 ganss-open-driver.py udev`
+即可。需要换用户组时用 `udev --group <组名>`。
 
 > 规则把设备分给 `wheel` 组。若你的用户不在 `wheel` 组，请改成自己的组，
 > 或改用 `TAG+="uaccess"`（需要 systemd-logind 正常工作）。
@@ -197,7 +256,7 @@ python3 ganss-open-driver.py
 
 ```
 ==============================================================
- GANSS GS3108T-PRO 屏幕工具  v2.0.0
+ GANSS 带屏键盘屏幕工具  v2.1.0
  只修改 TFT 屏幕图片，不刷固件、不改原 Windows 程序
 ==============================================================
 
@@ -208,6 +267,7 @@ python3 ganss-open-driver.py
   3  上传图片到屏幕
   4  恢复官方示例
   5  显示 udev 规则
+  6  查看支持的型号
   0  退出
 ```
 
@@ -253,8 +313,11 @@ python3 ganss-open-driver.py tui
 列出已知设备的 HID 接口、usage、报告长度和节点权限。
 
 ```bash
-python3 ganss-open-driver.py list
+python3 ganss-open-driver.py list          # 只列已知型号的设备
+python3 ganss-open-driver.py list --all    # 列出全部 HID 接口（排查未知型号）
 ```
+
+`--all` 会显示所有厂商接口，便于确认尚未内置型号的 VID/PID 与报告长度。
 
 ### `probe`
 
@@ -290,7 +353,8 @@ python3 ganss-open-driver.py init
 ### `lcd-upload`
 
 ```text
-usage: ganss-open-driver.py lcd-upload [-h] [--mode {auto,usb,2.4g}] [--slot SLOT]
+usage: ganss-open-driver.py lcd-upload [-h] [--mode {auto,usb,2.4g}]
+                              [--profile PROFILE] [--slot SLOT]
                               [--delay DELAY] [--max-frames MAX_FRAMES]
                               [--stretch] [--no-verify] [--dry-run]
                               [--save FILE]
@@ -303,11 +367,21 @@ usage: ganss-open-driver.py lcd-upload [-h] [--mode {auto,usb,2.4g}] [--slot SLO
 | `--mode` | `auto`（默认）、`usb`、`2.4g` |
 | `--slot` | 屏幕槽位，默认 `1` |
 | `--delay` | 统一帧延迟（毫秒）；默认使用 GIF 自带延迟 |
-| `--max-frames` | 最大帧数，默认 `108` |
-| `--stretch` | 拉伸铺满 240×135；默认保持比例并加黑边 |
+| `--profile` | 型号，默认 `GS3108T-PRO`；也支持 `@my-keyboard.json` |
+| `--max-frames` | 最大帧数，默认按型号（GS3108T-PRO 为 `108`） |
+| `--stretch` | 拉伸铺满型号分辨率；默认保持比例并加黑边 |
 | `--no-verify` | 2.4G 模式不校验设备回显（不推荐） |
 | `--dry-run` | 只生成数据，不连接设备 |
 | `--save FILE` | 把生成的 RGB565 缓冲区保存到文件 |
+
+### `profiles`
+
+列出内置型号表（key、展示名、VID/PID、屏幕尺寸、最大帧数），也就是 `--profile`
+可以接受的型号名。
+
+```bash
+python3 ganss-open-driver.py profiles
+```
 
 ### `udev`
 
@@ -321,9 +395,9 @@ python3 ganss-open-driver.py udev | sudo tee /etc/udev/rules.d/99-ganss-open-dri
 
 ## 图片要求
 
-- 目标分辨率 **240×135**（16:9）。
+- 目标分辨率由型号决定；GS3108T-PRO 为 **240×135**（16:9）。
 - 默认按比例缩放并居中，空白处填黑；`--stretch` 会强制拉伸。
-- GIF 最大 **108 帧**，超出部分会被截断。
+- GIF 最大帧数由型号决定；GS3108T-PRO 为 **108 帧**，超出部分会被截断。
 - 帧延迟写入固件时单位是 2ms，因此实际延迟会向下取整到 2ms 的倍数。
 - GIF 的透明像素保留上一帧内容（第一帧为背景色）；PNG 的 alpha 通道与黑底合成。
 - 内置解码器支持：
@@ -343,17 +417,19 @@ from ganss_open_driver import api
 for dev in api.list_devices():
     print(dev.label(), dev.path, dev.report_in, dev.report_out, dev.report_feat)
 
-# 2. 找上传通道
-mode, ctrl, bulk = api.find_screen_target("auto")
-print(mode, ctrl.path, bulk.path if bulk else None)
+# 2. 找上传通道（同时确定型号）
+target = api.find_screen_target("auto")
+print(target.mode, target.profile.key, target.ctrl.path,
+      target.bulk.path if target.bulk else None)
 
-# 3. 上传图片
+# 3. 上传图片（profile=None 表示自动识别型号）
 result = api.upload_screen(
     "animation.gif",
     mode="auto",
     slot=1,
     delay=None,          # None = 使用 GIF 自带延迟
     stretch=False,
+    profile=None,        # 也可以传 profiles.load_profile_file("my.json")
     progress=lambda stage, done, total: print(stage, done, total),
 )
 print(result.mode, result.frames, result.units, result.seconds)
@@ -361,6 +437,14 @@ print(result.mode, result.frames, result.units, result.seconds)
 # 3b. 如果已经自己打包好了缓冲区，可以直接上传（避免重复解码图片）
 data, frames, delays = api.build_payload_from_image("animation.gif")
 result = api.upload_buffer(data, frames, delays, mode="auto", slot=1)
+
+# 3c. 自定义型号（不修改代码）
+from ganss_open_driver import profiles
+prof = profiles.load_profile_file("my-keyboard.json")
+data, frames, delays = api.build_payload_from_image("animation.gif",
+                                                     profile=prof)
+result = api.upload_buffer(data, frames, delays, mode="auto", slot=1,
+                           profile=prof)
 
 # 4. 发送底层命令
 dev = api.pick_device(path="/dev/hidraw10")
@@ -395,9 +479,11 @@ print(ok, response.hex())
 ├── samples/
 │   └── README.md             # 官方示例 GIF 的放置说明
 ├── tests/
-│   └── test_windows_backend.py   # 用假 DLL 检查 Windows 后端结构
+│   ├── test_windows_backend.py   # 用假 DLL 检查 Windows 后端结构
+│   └── test_python_core.py       # 型号、协议、通道选择、CLI 回归测试
 ├── ganss_open_driver/                    # Python 版
 │   ├── __init__.py           # 版本号
+│   ├── profiles.py           # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
 │   ├── protocol.py           # 屏幕协议、帧缓冲、数据包（平台无关）
 │   ├── images.py             # 纯 Python GIF/PNG 解码与缩放
 │   ├── hid.py                # HID 抽象层、设备信息、命令收发
@@ -408,6 +494,7 @@ print(ok, response.hex())
 ├── linux-gtk/                # Linux 原生版（C + GTK4）
 │   ├── src/ganss_open_driver.h           # 公共接口（libganss_open_driver）
 │   ├── src/ganss_open_driver_internal.h  # 内部共享声明
+│   ├── src/profiles.c        # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
 │   ├── src/protocol.c        # 协议（平台无关）
 │   ├── src/hid.c             # Linux HID 后端
 │   ├── src/image.c           # gdk-pixbuf 解码
@@ -417,6 +504,7 @@ print(ok, response.hex())
 │   └── Makefile
 └── windows-wpf/              # Windows 原生版（C# + WPF）
     ├── GanssOpenDriver.Core/        # 核心库（提供接口）
+    │   └── Profiles.cs              # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
     ├── GanssOpenDriver.Wpf/         # WPF 图形界面
     ├── GanssOpenDriver.Cli/         # 命令行 ganss-open-driver
     └── GanssOpenDriver.Tests/       # 协议层回归测试
@@ -475,8 +563,8 @@ report ID 字节；工具内部统一换算成“不含 report ID”的长度再
 0x001  delay[0]
 ...
 0x0FF  delay[254]
-0x100  frame[0] RGB565 (64800 字节)
-0x100 + 64800  frame[1]
+0x100  frame[0] RGB565 (W*H*2 字节；默认 240×135 时为 64800)
+0x100 + W*H*2  frame[1]
 ...
 ```
 
@@ -562,6 +650,7 @@ sudo udevadm trigger
 | 2.4G 模式屏幕上传 | ✅ 真机验证（含回显校验） | ⚠️ 已实现，未真机验证 |
 | 内置 GIF 解码 | ✅ 与 ImageMagick 逐字节一致 | ✅ 同一份代码 |
 | 内置 PNG 解码 | ✅ 多种格式与 ImageMagick 逐字节一致 | ✅ 同一份代码 |
+| 多型号 / 自定义型号 | ✅ 单元测试 + 本机枚举验证 | ✅ 同一份代码 |
 
 Windows 后端在没有 Windows 机器的环境下用 `tests/test_windows_backend.py`
 （假的 kernel32 / hid / setupapi）做过结构冒烟测试，覆盖枚举、权限回退、
@@ -572,7 +661,7 @@ report ID 处理和 Feature 缓冲区长度；但这不能替代真机验证。
 | 功能 | Linux 原生版（C/GTK4） | Windows 原生版（C#/WPF） |
 | --- | --- | --- |
 | 编译 | ✅ 通过（0 警告 0 错误） | ✅ Linux 交叉编译通过（0 警告 0 错误） |
-| 协议层与 Python 版一致性 | ✅ 逐字节一致 | ✅ 7/7 回归测试通过 |
+| 协议层与 Python 版一致性 | ✅ 逐字节一致 | ✅ 8/8 回归测试通过 |
 | 设备枚举 / 探测 | ✅ 真机验证 | ⚠️ 待真机验证 |
 | 有线模式上传 | ✅ 真机验证 | ⚠️ 待真机验证 |
 | 2.4G 模式上传 | ✅ 真机验证 | ⚠️ 待真机验证 |
@@ -592,7 +681,10 @@ report ID 处理和 Feature 缓冲区长度；但这不能替代真机验证。
 
 ```bash
 # 语法检查
-python3 -m compileall -q ganss ganss-open-driver.py
+python3 -m compileall -q ganss_open_driver ganss-open-driver.py tests
+
+# Python 核心回归测试（型号、协议、通道选择、CLI）
+python3 tests/test_python_core.py
 
 # Windows 后端结构冒烟测试（不需要 Windows）
 python3 tests/test_windows_backend.py
@@ -635,8 +727,8 @@ dotnet test  GanssOpenDriver.Tests    # 协议层回归测试（纯 net8.0，任
 #    编辑 pyproject.toml 与 ganss_open_driver/__init__.py 的版本号
 
 # 2. 打 tag 并推送，剩下交给 CI
-git tag v2.0.0
-git push origin v2.0.0
+git tag v2.1.0
+git push origin v2.1.0
 ```
 
 每次发布会产出：

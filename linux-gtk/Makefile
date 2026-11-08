@@ -15,7 +15,7 @@ PREFIX ?= /usr/local
 BINDIR ?= $(PREFIX)/bin
 APPDIR ?= $(PREFIX)/share/applications
 
-LIB_SRC = src/protocol.c src/hid.c src/image.c src/upload.c
+LIB_SRC = src/protocol.c src/profiles.c src/hid.c src/image.c src/upload.c
 HDR = src/ganss_open_driver.h src/ganss_open_driver_internal.h
 
 GUI = ganss-open-driver-gtk

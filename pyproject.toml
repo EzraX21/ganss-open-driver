@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ganss-open-driver"
-version = "2.0.0"
-description = "GANSS GS3108T-PRO TFT screen uploader for Linux and Windows (no firmware flashing)"
+version = "2.1.0"
+description = "GANSS keyboard TFT screen uploader for Linux and Windows (no firmware flashing)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Unspecified" }
-keywords = ["ganss", "ganss-open-driver", "gs3108t-pro", "hid", "hidraw", "tft", "keyboard"]
+keywords = ["ganss", "ganss-open-driver", "gs3108t-pro", "hid", "hidraw", "tft", "keyboard", "tft-screen"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: POSIX :: Linux",

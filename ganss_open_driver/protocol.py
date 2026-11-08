@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""GS3108T-PRO 屏幕上传协议。
+"""GANSS 带屏键盘屏幕上传协议。
 
 这一层不依赖任何操作系统 API，只负责把“帧”打包成固件认识的字节流，
 以及生成有线 / 2.4G 两种通道需要的命令与数据包。
@@ -8,7 +8,7 @@
 
     偏移 0x000            1 字节   帧数 n
     偏移 0x001..0x0FF     255 字节 每帧延迟，单位 = 2ms
-    偏移 0x100 起         每帧 240*135*2 字节，RGB565 小端
+    偏移 0x100 起         每帧 W*H*2 字节，RGB565 小端（默认 240*135）
 
 有线模式（USB 批量通道）::
 
@@ -28,10 +28,14 @@ from __future__ import annotations
 
 from typing import Iterable, NamedTuple, Sequence
 
+from . import profiles
+
 # --------------------------------------------------------------------------
 # 设备与屏幕参数
 # --------------------------------------------------------------------------
 
+# 屏幕尺寸等型号相关参数集中在 profiles.py；这里保留默认型号的取值，
+# 供不关心多型号的调用方直接使用。真正打包时按传入的 profile 走。
 SCREEN_W = 240
 SCREEN_H = 135
 SCREEN_MAX_FRAMES = 108
@@ -45,19 +49,7 @@ REPORT_LEN = 65                            # 含 report ID
 USB_CHUNK = 4096
 STREAM_PACKET = 28
 
-VENDOR_IDS = [
-    (0x05AC, 0x024F),   # GS3108T-PRO（固件借用 Apple 的 VID/PID）
-    (0x32C2, 0x0066),   # 2.4G 接收器
-    (0x0C45, 0x8009),   # Sonix SN8F2250 ISP 模式
-    (0x0C45, 0x8801),   # Sonix SN8F2250 ISP 模式（备用）
-]
-
-KNOWN_NAMES = {
-    (0x05AC, 0x024F): "GS3108T-PRO",
-    (0x32C2, 0x0066): "2.4G 接收器",
-    (0x0C45, 0x8009): "Sonix ISP (8009)",
-    (0x0C45, 0x8801): "Sonix ISP (8801)",
-}
+# 设备 VID/PID 与展示名统一放在 profiles.py，protocol.py 不再重复维护。
 
 # 有线模式各通道的识别条件。sysfs / HIDP_CAPS 里的长度不含 report ID，
 # Windows 的 *ReportByteLength 会多一个 report ID 字节：
@@ -139,13 +131,30 @@ def delay_to_byte(delay_ms: int) -> int:
 
 def build_screen_buffer(frames: Sequence[bytes],
                         delays: Sequence[int],
-                        max_frames: int = SCREEN_MAX_FRAMES) -> tuple[bytes, int]:
-    """把若干 240x135 RGB 帧打包成完整屏幕缓冲区。
+                        profile: profiles.DeviceProfile | None = None,
+                        max_frames: int | None = None) -> tuple[bytes, int]:
+    """把若干 RGB 帧打包成完整屏幕缓冲区。
 
-    返回 ``(缓冲区字节, 实际帧数)``。超过 ``max_frames`` 的帧会被截断。
+    ``profile`` 决定屏幕尺寸、缓冲区头部长度与帧数上限（见
+    :mod:`ganss_open_driver.profiles`）。``max_frames`` 会覆盖 profile
+    里的上限。
+
+    返回 ``(缓冲区字节, 实际帧数)``。超过上限的帧会被截断。
     """
+    if profile is None:
+        profile = profiles.default_profile()
+
+    width = int(profile.screen_width)
+    height = int(profile.screen_height)
+    head = int(profile.head)
+    frame_bytes = profile.frame_bytes
+    if max_frames is None:
+        max_frames = profile.max_frames
+    max_frames = int(max_frames)
     if max_frames < 1:
         raise ValueError("max_frames 必须大于 0")
+    # 帧数同时受三个上限约束：调用方、profile、延迟表空间。
+    max_frames = min(max_frames, profile.max_frames, head - 1, 255)
     if len(frames) > max_frames:
         frames = frames[:max_frames]
         delays = delays[:max_frames]
@@ -154,21 +163,37 @@ def build_screen_buffer(frames: Sequence[bytes],
         raise ValueError("没有可上传的帧")
 
     for frame in frames:
-        if len(frame) != SCREEN_W * SCREEN_H * 3:
+        if len(frame) != width * height * 3:
             raise ValueError("帧大小错误：%d（应为 %d）"
-                             % (len(frame), SCREEN_W * SCREEN_H * 3))
+                             % (len(frame), width * height * 3))
 
-    total = SCREEN_HEAD + n * FRAME_BYTES
+    total = profile.buffer_len(n)
     buf = bytearray(b"\xff" * total)
     buf[0] = n
     for i in range(n):
         ms = delays[i] if i < len(delays) else 100
         buf[1 + i] = delay_to_byte(ms)
-    off = SCREEN_HEAD
+    off = head
     for frame in frames:
-        buf[off:off + FRAME_BYTES] = rgb_to_565(frame)
-        off += FRAME_BYTES
+        buf[off:off + frame_bytes] = rgb_to_565(frame)
+        off += frame_bytes
     return bytes(buf), n
+
+
+def validate_screen_buffer(data: bytes, frames: int,
+                           profile: profiles.DeviceProfile) -> None:
+    """检查已打包的缓冲区是否与型号参数匹配，不匹配时抛 ``ValueError``。"""
+    if frames < 1:
+        raise ValueError("帧数必须大于 0")
+    expected = profile.buffer_len(frames)
+    if len(data) != expected:
+        raise ValueError(
+            "缓冲区长度 %d 与型号 %s 不匹配（%d 帧应为 %d 字节，%dx%d）"
+            % (len(data), profile.key, frames, expected,
+               profile.screen_width, profile.screen_height))
+    if data[0] != frames:
+        raise ValueError("缓冲区帧数字节是 %d，与传入的 %d 不一致"
+                         % (data[0], frames))
 
 
 # --------------------------------------------------------------------------

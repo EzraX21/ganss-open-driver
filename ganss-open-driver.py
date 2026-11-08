@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""GANSS GS3108T-PRO 屏幕工具入口。
+"""GANSS 带屏键盘屏幕工具入口。
 
 直接运行本文件即可：
 
@@ -12,6 +12,7 @@
 
     ganss_open_driver/api.py      高层接口（给其它程序调用）
     ganss_open_driver/ui.py       命令行与交互界面
+    ganss_open_driver/profiles.py 键盘型号参数
     ganss_open_driver/protocol.py 屏幕协议
     ganss_open_driver/images.py   纯 Python 图片解码
     ganss_open_driver/hid.py      HID 抽象层

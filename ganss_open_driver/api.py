@@ -16,12 +16,11 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, NamedTuple
 
-from . import hid, images, protocol
+from . import hid, images, profiles, protocol
 from .hid import DeviceInfo, HidError
-from .protocol import (BULK_OUTPUT_LEN, CTRL_FEATURE_LEN, SCREEN_MAX_FRAMES,
-                       STREAM_LEN)
+from .protocol import BULK_OUTPUT_LEN, CTRL_FEATURE_LEN, STREAM_LEN
 
 ProgressFn = Callable[[str, int, int], None]
 
@@ -47,6 +46,27 @@ class UploadResult:
     data: bytes | None = None
     ctrl: DeviceInfo | None = None
     bulk: DeviceInfo | None = None
+    profile: profiles.DeviceProfile | None = None
+
+
+class ScreenTarget(NamedTuple):
+    """一次上传要用的通道与型号。"""
+
+    mode: str                    # "usb" / "2.4g"
+    ctrl: DeviceInfo             # 控制（有线）或流式（2.4G）通道
+    bulk: DeviceInfo | None      # 有线批量通道；2.4G 时为 None
+    profile: profiles.DeviceProfile
+
+
+def resolve_profile(key: str | None) -> profiles.DeviceProfile:
+    """把 ``--profile`` 的字符串解析成型号；None/空则用默认型号。
+
+    支持内置型号名（如 ``GS3108T-PRO``）、别名，以及
+    ``@my-keyboard.json`` 形式的自定义型号文件。
+    """
+    if not key:
+        return profiles.default_profile()
+    return profiles.load_profile(key)
 
 
 # --------------------------------------------------------------------------
@@ -56,26 +76,21 @@ class UploadResult:
 def list_devices(only_known: bool = True) -> list[DeviceInfo]:
     devices = hid.enumerate_devices()
     if only_known:
-        known = set(protocol.VENDOR_IDS)
+        known = profiles.known_vidpids()
         devices = [d for d in devices if (d.vid, d.pid) in known]
     return devices
 
 
 def device_name(dev: DeviceInfo) -> str:
-    return protocol.KNOWN_NAMES.get((dev.vid, dev.pid), dev.product or "")
+    return profiles.device_name(dev.vid, dev.pid) or dev.product or ""
 
 
-def find_screen_target(mode: str = "auto") -> tuple[str, DeviceInfo,
-                                                    DeviceInfo | None]:
-    """找到屏幕上传通道，返回 ``(模式, 控制设备, 批量设备)``。"""
-    if mode not in ("auto", "usb", "2.4g"):
-        raise ValueError("mode 必须是 auto / usb / 2.4g")
-
-    found = [d for d in list_devices() if d.vid in (0x05AC, 0x32C2)]
+def _match_target(devices: list[DeviceInfo],
+                  mode: str) -> tuple[str, DeviceInfo, DeviceInfo | None] | None:
+    """在一组设备里按接口特征找有线 / 2.4G 通道。"""
     usb_ctrl = usb_bulk = stream = None
-    for dev in found:
-        vendor = dev.usage_page >= 0xFF00
-        if not vendor:
+    for dev in devices:
+        if dev.usage_page < 0xFF00:
             continue
         if dev.report_feat >= CTRL_FEATURE_LEN and usb_ctrl is None:
             usb_ctrl = dev
@@ -89,31 +104,76 @@ def find_screen_target(mode: str = "auto") -> tuple[str, DeviceInfo,
         return "usb", usb_ctrl, usb_bulk
     if mode in ("auto", "2.4g") and stream:
         return "2.4g", stream, None
+    return None
 
+
+def find_screen_target(mode: str = "auto",
+                       profile: profiles.DeviceProfile | None = None,
+                       allow_unknown: bool = True) -> ScreenTarget:
+    """找到屏幕上传通道，并确定这次上传使用的型号。
+
+    ``profile`` 指定型号时只在它的 VID/PID 里找；否则优先在所有已知型号的
+    VID/PID 里找，再按接口特征挑通道。若已知设备没有可用通道
+    （``allow_unknown`` 为真），则退回到按 HID 接口特征匹配任意厂商接口——
+    这样同一套方案、尚未登记的新型号也能用。
+    """
+    if mode not in ("auto", "usb", "2.4g"):
+        raise ValueError("mode 必须是 auto / usb / 2.4g")
+
+    all_devices = hid.enumerate_devices()
+    if profile is not None:
+        candidates = [d for d in all_devices if profile.matches(d)]
+    else:
+        known = profiles.known_vidpids()
+        candidates = [d for d in all_devices if (d.vid, d.pid) in known]
+
+    matched = _match_target(candidates, mode)
+    if matched is None and profile is None and allow_unknown:
+        matched = _match_target(
+            [d for d in all_devices if d.usage_page >= 0xFF00], mode)
+
+    if matched is not None:
+        kind, ctrl, bulk = matched
+        chosen = profile
+        if chosen is None:
+            chosen = profiles.for_device(ctrl)
+            if chosen is None and bulk is not None:
+                chosen = profiles.for_device(bulk)
+        return ScreenTarget(kind, ctrl, bulk,
+                            chosen or profiles.default_profile())
+
+    hint = ""
+    if profile is not None:
+        hint = "\n指定型号：%s（%s）" % (profile.key, profile.screen_text())
     if mode == "usb":
         raise DeviceNotFound(
             "没有找到有线模式的上传通道。\n"
             "请把键盘切换到有线/USB 模式（USB 线直连），确认出现\n"
-            "  Feature=64 字节的控制接口 + Output=4096 字节的批量接口。")
+            "  Feature=64 字节的控制接口 + Output=4096 字节的批量接口。"
+            + hint)
     if mode == "2.4g":
         raise DeviceNotFound(
             "没有找到 2.4G 上传通道。\n"
-            "请确认 2.4G 接收器已连接，且键盘处于 2.4G 模式。")
+            "请确认 2.4G 接收器已连接，且键盘处于 2.4G 模式。" + hint)
     raise DeviceNotFound(
         "没有找到可用的屏幕上传通道。\n"
         "有线模式需要 Feature=64 字节控制接口 + Output=4096 字节批量接口；\n"
         "2.4G 模式需要 32/32 字节厂商接口。\n"
-        "可运行 `ganss-open-driver.py list` 查看当前接口。")
+        "可运行 `ganss-open-driver.py list --all` 查看当前接口。" + hint)
 
 
 def pick_device(interface: int | None = None,
-                path: str | None = None) -> DeviceInfo:
+                path: str | None = None,
+                profile: profiles.DeviceProfile | None = None) -> DeviceInfo:
     """按接口号或设备路径选择一个 HID 接口。
 
     同一个接口号可能同时出现在有线控制接口和 2.4G 接口上，因此匹配到多个
-    设备时会报错并列出候选，而不是随便选一个。
+    设备时会报错并列出候选，而不是随便选一个。指定 ``profile`` 时只在其
+    VID/PID 里选（自定义型号也能用）。
     """
-    devices = list_devices()
+    devices = list_devices(only_known=profile is None)
+    if profile is not None:
+        devices = [d for d in devices if profile.matches(d)]
     if path is not None:
         devices = [d for d in devices if d.path == path]
     if interface is not None:
@@ -151,13 +211,23 @@ def send_command(dev: DeviceInfo, opcode: int, params: bytes | str = b"",
 # --------------------------------------------------------------------------
 
 def build_payload_from_image(image_path: str, delay: int | None = None,
-                             max_frames: int = SCREEN_MAX_FRAMES,
-                             stretch: bool = False
+                             max_frames: int | None = None,
+                             stretch: bool = False,
+                             profile: profiles.DeviceProfile | None = None
                              ) -> tuple[bytes, int, list[int]]:
-    """读取图片并生成屏幕缓冲区，返回 ``(数据, 帧数, 延迟列表)``。"""
+    """读取图片并生成屏幕缓冲区，返回 ``(数据, 帧数, 延迟列表)``。
+
+    ``profile`` 决定屏幕尺寸与帧数上限（见 :mod:`ganss_open_driver.profiles`）。
+    ``max_frames`` 会覆盖 profile 里的上限。
+    """
+    if profile is None:
+        profile = profiles.default_profile()
+    if max_frames is None:
+        max_frames = profile.max_frames
+
     frames = images.load_frames(image_path, stretch=stretch,
-                                width=protocol.SCREEN_W,
-                                height=protocol.SCREEN_H)
+                                width=profile.screen_width,
+                                height=profile.screen_height)
     if delay is not None:
         delays = [max(1, int(delay))] * len(frames)
     else:
@@ -166,63 +236,98 @@ def build_payload_from_image(image_path: str, delay: int | None = None,
         frames = frames[:max_frames]
         delays = delays[:max_frames]
     data, n = protocol.build_screen_buffer(
-        [f.rgb for f in frames], delays, max_frames=max_frames)
+        [f.rgb for f in frames], delays, profile=profile,
+        max_frames=max_frames)
     return data, n, delays[:n]
 
 
 def upload_screen(image_path: str, mode: str = "auto", slot: int = 1,
                   delay: int | None = None,
-                  max_frames: int = SCREEN_MAX_FRAMES,
+                  max_frames: int | None = None,
                   stretch: bool = False, verify: bool = True,
                   progress: ProgressFn | None = None,
-                  save: str | None = None) -> UploadResult:
+                  save: str | None = None,
+                  profile: profiles.DeviceProfile | None = None,
+                  ) -> UploadResult:
     """把图片上传到键盘屏幕。
 
-    ``progress(stage, done, total)`` 会在准备、每个数据块/包、结束时调用。
+    先找设备以确定型号，再按该型号的屏幕尺寸和帧数上限打包，避免“按默认
+    型号打包、却上传到另一个型号”的错位。``progress(stage, done, total)``
+    会在准备、每个数据块/包、结束时调用。
     """
     if not 1 <= slot <= 255:
         raise ValueError("槽位必须在 1..255 之间")
 
+    target = find_screen_target(mode, profile=profile)
     data, frames, delays = build_payload_from_image(
-        image_path, delay=delay, max_frames=max_frames, stretch=stretch)
-    return upload_buffer(data, frames, delays, mode=mode, slot=slot,
-                         verify=verify, progress=progress, save=save)
+        image_path, delay=delay, max_frames=max_frames, stretch=stretch,
+        profile=target.profile)
+    return _upload_to_target(target, data, frames, delays, slot=slot,
+                             verify=verify, progress=progress, save=save)
 
 
 def upload_buffer(data: bytes, frames: int, delays: list[int],
                   mode: str = "auto", slot: int = 1, verify: bool = True,
                   progress: ProgressFn | None = None,
-                  save: str | None = None) -> UploadResult:
+                  save: str | None = None,
+                  profile: profiles.DeviceProfile | None = None,
+                  target: ScreenTarget | None = None,
+                  ) -> UploadResult:
     """上传已经打包好的屏幕缓冲区。
 
     ``data`` / ``frames`` / ``delays`` 通常来自 :func:`build_payload_from_image`，
-    这样可以避免界面层为了预览而重复解码图片。
+    这样可以避免界面层为了预览而重复解码图片。``profile`` 或 ``target``
+    用于校验缓冲区与型号匹配；都不传时会自动找设备并采用检测到的型号。
     """
     if not 1 <= slot <= 255:
         raise ValueError("槽位必须在 1..255 之间")
     if not data:
         raise ValueError("缓冲区为空")
+    if frames < 1:
+        raise ValueError("帧数必须大于 0")
+
+    if target is None:
+        target = find_screen_target(mode, profile=profile)
+    elif profile is not None and target.profile != profile:
+        raise ValueError("传入的 target 型号（%s）与 profile（%s）不一致"
+                         % (target.profile.key, profile.key))
+
+    protocol.validate_screen_buffer(data, frames, target.profile)
 
     if save:
         with open(save, "wb") as fh:
             fh.write(data)
 
-    kind, ctrl, bulk = find_screen_target(mode)
-    started = time.monotonic()
+    return _upload_to_target(target, data, frames, delays, slot=slot,
+                             verify=verify, progress=progress, save=None)
 
-    if kind == "usb":
+
+def _upload_to_target(target: ScreenTarget, data: bytes, frames: int,
+                      delays: list[int], *, slot: int, verify: bool,
+                      progress: ProgressFn | None,
+                      save: str | None) -> UploadResult:
+    """把已经校验过的缓冲区发到 ``target`` 指定的通道。"""
+    if save:
+        with open(save, "wb") as fh:
+            fh.write(data)
+
+    started = time.monotonic()
+    if target.mode == "usb":
+        if target.bulk is None:
+            raise UploadError("有线模式缺少批量通道")
         units = protocol.usb_block_count(len(data))
         unit_name = "块"
-        _upload_usb(ctrl, bulk, data, slot, progress)
+        _upload_usb(target.ctrl, target.bulk, data, slot, progress)
     else:
         units = protocol.stream_packet_count(len(data))
         unit_name = "包"
-        _upload_stream(ctrl, data, slot, progress, verify=verify)
+        _upload_stream(target.ctrl, data, slot, progress, verify=verify)
 
     return UploadResult(
-        mode=kind, frames=frames, delays=delays, data_len=len(data),
+        mode=target.mode, frames=frames, delays=delays, data_len=len(data),
         slot=slot, seconds=time.monotonic() - started, units=units,
-        unit_name=unit_name, data=data, ctrl=ctrl, bulk=bulk)
+        unit_name=unit_name, data=data, ctrl=target.ctrl, bulk=target.bulk,
+        profile=target.profile)
 
 
 def _report(text: str, done: int, total: int, progress: ProgressFn | None):
@@ -297,14 +402,34 @@ def _upload_stream(dev: DeviceInfo, data: bytes, slot: int,
 # 杂项
 # --------------------------------------------------------------------------
 
-UDEV_RULE = """\
-# /etc/udev/rules.d/99-ganss-open-driver.rules
-# GANSS GS3108T-PRO / 2.4G 接收器 / Sonix SN8F2250 ISP
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", MODE="0660", GROUP="wheel"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32c2", ATTRS{idProduct}=="0066", MODE="0660", GROUP="wheel"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", MODE="0660", GROUP="wheel"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8801", MODE="0660", GROUP="wheel"
-"""
+def udev_rules(group: str = "wheel") -> str:
+    """按当前型号表生成 udev 规则（新增型号后无需手改规则文件）。"""
+    lines = [
+        "# /etc/udev/rules.d/99-ganss-open-driver.rules",
+        "# GANSS 带屏键盘 / 2.4G 接收器 / Sonix SN8F2250 ISP",
+        "#",
+        "# 安装：",
+        "#   sudo install -m 0644 99-ganss-open-driver.rules "
+        "/etc/udev/rules.d/",
+        "#   sudo udevadm control --reload-rules",
+        "#   sudo udevadm trigger",
+        "#",
+        "# 规则把设备分给 %s 组并设为 0660。若你的用户不在该组，" % group,
+        "# 请把 GROUP 改成自己的组；也可以改用 TAG+=\"uaccess\""
+        "（依赖 systemd-logind）。",
+        "#",
+        "# 已支持型号：%s" % "、".join(p.key for p in profiles.all_profiles()),
+        "",
+    ]
+    for vid, pid in sorted(profiles.known_vidpids()):
+        lines.append(
+            'SUBSYSTEM=="hidraw", ATTRS{idVendor}=="%04x", '
+            'ATTRS{idProduct}=="%04x", MODE="0660", GROUP="%s"'
+            % (vid, pid, group))
+    return "\n".join(lines) + "\n"
+
+
+UDEV_RULE = udev_rules()
 
 
 def node_permissions(path: str) -> str:

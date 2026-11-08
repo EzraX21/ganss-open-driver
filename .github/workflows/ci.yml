@@ -25,6 +25,9 @@ jobs:
       - name: 语法检查
         run: python -m compileall -q ganss_open_driver ganss-open-driver.py tests
 
+      - name: Python 核心回归测试
+        run: python3 tests/test_python_core.py
+
       - name: Windows 后端结构冒烟测试
         run: python3 tests/test_windows_backend.py
 

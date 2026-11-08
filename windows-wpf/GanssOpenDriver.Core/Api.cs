@@ -24,6 +24,7 @@ public sealed class UploadException : Exception
 public sealed class UploadResult
 {
     public string Mode = "";        // "usb" / "2.4g"
+    public string Profile = "";     // 实际使用的型号 key
     public int Frames;
     public List<int> Delays = new();
     public int DataLen;
@@ -37,40 +38,49 @@ public sealed class UploadResult
 
 public static class Api
 {
-    private static readonly (ushort Vid, ushort Pid)[] Known =
-    {
-        (0x05AC, 0x024F),
-        (0x32C2, 0x0066),
-        (0x0C45, 0x8009),
-        (0x0C45, 0x8801),
-    };
-
-    private static bool IsKnown(DeviceInfo d) =>
-        Known.Any(k => k.Vid == d.Vid && k.Pid == d.Pid);
-
     /// <summary>枚举设备；onlyKnown 为真时只返回已知 VID/PID。</summary>
     public static List<DeviceInfo> ListDevices(bool onlyKnown = true)
     {
         var all = Hid.EnumerateDevices();
-        return onlyKnown ? all.Where(IsKnown).ToList() : all;
+        return onlyKnown
+            ? all.Where(d => Profiles.IsKnownVidPid(d.Vid, d.Pid)).ToList()
+            : all;
     }
 
     // ------------------------------------------------------------ 通道选择
 
     /// <summary>
     /// 找到上传通道。mode = "auto" / "usb" / "2.4g"。
+    /// profile 指定时只在它的 VID/PID 里找；为 null 时优先在所有已知型号里找，
+    /// 都没有再退回到按 HID 接口特征匹配任意厂商接口（便于适配尚未登记的新型号）。
     /// 成功时 ctrl 必有值；2.4G 时 bulk.Path 为空字符串。
     /// </summary>
-    public static void FindTarget(string mode, out DeviceInfo ctrl, out DeviceInfo bulk)
+    public static void FindTarget(string mode, out DeviceInfo ctrl, out DeviceInfo bulk,
+        DeviceProfile? profile = null)
     {
         if (mode is not ("auto" or "usb" or "2.4g"))
             throw new ArgumentException("mode 必须是 auto / usb / 2.4g", nameof(mode));
 
+        var all = ListDevices(false);
+
+        // 没有指定型号时，先看场上有没有任何已知型号；有就只认已知，避免误配到
+        // 无关的厂商接口；没有才放宽到“任意厂商接口特征匹配”。
+        bool restrictKnown = profile == null &&
+                             all.Any(d => Profiles.IsKnownVidPid(d.Vid, d.Pid));
+
         DeviceInfo? usbCtrl = null, usbBulk = null, stream = null;
-        foreach (var d in ListDevices(true))
+        foreach (var d in all)
         {
-            if (d.Vid != 0x05AC && d.Vid != 0x32C2)
-                continue;
+            if (profile != null)
+            {
+                if (!profile.HasVidPid(d.Vid, d.Pid))
+                    continue;
+            }
+            else if (restrictKnown)
+            {
+                if (!Profiles.IsKnownVidPid(d.Vid, d.Pid))
+                    continue;
+            }
             if (d.UsagePage < 0xFF00)
                 continue;
             if (d.ReportFeat >= Protocol.CtrlFeatureLen && usbCtrl == null)
@@ -105,7 +115,7 @@ public static class Api
             "2.4g" => "没有找到 2.4G 上传通道。请确认 2.4G 接收器已连接，"
                     + "且键盘处于 2.4G 模式。",
             _ => "没有找到可用的屏幕上传通道。有线需要 Feature=64 + Output=4096，"
-               + "2.4G 需要 32/32 字节厂商接口。",
+               + "2.4G 需要 32/32 字节厂商接口。可用 `list --all` 查看当前接口。",
         };
         throw new DeviceNotFoundException(msg);
     }
@@ -229,15 +239,26 @@ public static class Api
         }
     }
 
-    /// <summary>把已解码的帧打包并上传。delayOverrideMs &gt; 0 时覆盖每帧延迟。</summary>
+    /// <summary>
+    /// 把已解码的帧打包并上传。delayOverrideMs &gt; 0 时覆盖每帧延迟。
+    /// profile 为 null 时按设备 VID/PID 自动识别型号。
+    /// </summary>
     public static UploadResult UploadFrames(IReadOnlyList<GanssFrame> frames,
         int delayOverrideMs, string mode, int slot, bool verify,
+        DeviceProfile? profile = null,
         Action<string, int, int>? progress = null)
     {
         if (slot < 1 || slot > 255)
             throw new ArgumentException("槽位必须在 1..255 之间", nameof(slot));
         if (frames.Count < 1)
             throw new ArgumentException("没有可上传的帧", nameof(frames));
+
+        FindTarget(mode, out var ctrl, out var bulk, profile);
+
+        // 型号：显式指定优先；否则按设备 VID/PID 识别，识别不出用默认型号。
+        var prof = profile
+            ?? Profiles.ForVidPid(ctrl.Vid, ctrl.Pid)
+            ?? Profiles.Default;
 
         var rgbs = new List<byte[]>(frames.Count);
         var delays = new List<int>(frames.Count);
@@ -247,8 +268,7 @@ public static class Api
             delays.Add(delayOverrideMs > 0 ? delayOverrideMs : Math.Max(1, f.DelayMs));
         }
 
-        var data = Protocol.BuildBuffer(rgbs, delays);
-        FindTarget(mode, out var ctrl, out var bulk);
+        var data = Protocol.BuildBuffer(rgbs, delays, prof);
 
         var result = new UploadResult
         {
@@ -258,6 +278,7 @@ public static class Api
             Slot = slot,
             CtrlPath = ctrl.Path,
             BulkPath = bulk.Path,
+            Profile = prof.Key,
         };
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -282,10 +303,11 @@ public static class Api
 
     /// <summary>便捷函数：解码 + 上传。</summary>
     public static UploadResult UploadImage(string path, string mode = "auto", int slot = 1,
-        int delayOverrideMs = 0, int maxFrames = Protocol.MaxFrames, bool stretch = false,
-        bool verify = true, Action<string, int, int>? progress = null)
+        int delayOverrideMs = 0, int maxFrames = 0, bool stretch = false,
+        bool verify = true, DeviceProfile? profile = null,
+        Action<string, int, int>? progress = null)
     {
-        var frames = ImageLoader.Load(path, stretch, maxFrames);
-        return UploadFrames(frames, delayOverrideMs, mode, slot, verify, progress);
+        var frames = ImageLoader.Load(path, stretch, maxFrames, profile);
+        return UploadFrames(frames, delayOverrideMs, mode, slot, verify, profile, progress);
     }
 }

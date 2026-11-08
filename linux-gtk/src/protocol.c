@@ -79,17 +79,22 @@ static int delay_to_byte(int delay_ms)
 }
 
 int ganss_open_driver_build_buffer(const uint8_t *const *frames, const int *delays,
-                       int nframes, uint8_t **out, size_t *out_len,
-                       char **err)
+                       int nframes, const ganss_open_driver_profile *profile,
+                       uint8_t **out, size_t *out_len, char **err)
 {
+    if (!profile)
+        profile = ganss_open_driver_default_profile();
+
     if (nframes < 1) {
         ganss_open_driver_set_error(err, "没有可上传的帧");
         return -1;
     }
-    if (nframes > GANSS_OPEN_DRIVER_MAX_FRAMES)
-        nframes = GANSS_OPEN_DRIVER_MAX_FRAMES;
+    if (profile->max_frames > 0 && nframes > profile->max_frames)
+        nframes = profile->max_frames;
 
-    size_t total = GANSS_OPEN_DRIVER_HEAD + (size_t)nframes * GANSS_OPEN_DRIVER_FRAME_BYTES;
+    size_t frame_bytes = (size_t)profile->screen_w * profile->screen_h * 2;
+    size_t npixels = (size_t)profile->screen_w * profile->screen_h;
+    size_t total = profile->head + (size_t)nframes * frame_bytes;
     uint8_t *buf = malloc(total);
     if (!buf) {
         ganss_open_driver_set_error(err, "内存不足");
@@ -100,16 +105,15 @@ int ganss_open_driver_build_buffer(const uint8_t *const *frames, const int *dela
     for (int i = 0; i < nframes; i++)
         buf[1 + i] = (uint8_t)delay_to_byte(delays ? delays[i] : 100);
 
-    uint8_t *dst = buf + GANSS_OPEN_DRIVER_HEAD;
+    uint8_t *dst = buf + profile->head;
     for (int i = 0; i < nframes; i++) {
         if (!frames[i]) {
             free(buf);
             ganss_open_driver_set_error(err, "第 %d 帧为空", i + 1);
             return -1;
         }
-        ganss_open_driver_rgb_to_565(frames[i], (size_t)GANSS_OPEN_DRIVER_SCREEN_W * GANSS_OPEN_DRIVER_SCREEN_H,
-                         dst);
-        dst += GANSS_OPEN_DRIVER_FRAME_BYTES;
+        ganss_open_driver_rgb_to_565(frames[i], npixels, dst);
+        dst += frame_bytes;
     }
 
     *out = buf;

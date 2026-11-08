@@ -39,8 +39,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: 冒烟测试
-        run: python3 tests/test_windows_backend.py
+      - name: 回归测试
+        run: |
+          python3 tests/test_python_core.py
+          python3 tests/test_windows_backend.py
 
       - name: 构建 sdist 与 wheel
         run: |

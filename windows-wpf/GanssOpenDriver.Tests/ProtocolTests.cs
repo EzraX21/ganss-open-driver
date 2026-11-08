@@ -60,6 +60,27 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void BuildBuffer_Uses_Profile_Geometry()
+    {
+        var small = new DeviceProfile
+        {
+            Key = "TEST", Name = "test",
+            UsbVid = 0, UsbPid = 0, WlVid = 0, WlPid = 0,
+            ScreenW = 4, ScreenH = 2, MaxFrames = 2, Head = 0x10,
+        };
+        var frames = new List<byte[]>
+        {
+            new byte[4 * 2 * 3],
+            new byte[4 * 2 * 3],
+            new byte[4 * 2 * 3],   // 超出 MaxFrames，应被截断
+        };
+        var buf = Protocol.BuildBuffer(frames, new List<int> { 80, 90, 100 }, small);
+        Assert.Equal(0x10 + 2 * (4 * 2 * 2), buf.Length);
+        Assert.Equal(2, buf[0]);           // 帧数被 MaxFrames 截断
+        Assert.Equal(40, buf[1]);          // 80ms / 2
+    }
+
+    [Fact]
     public void Rgb565_Matches_Known_Vector()
     {
         var one = new byte[] { 0x12, 0x34, 0x56, 0xFF, 0x80, 0x00 };

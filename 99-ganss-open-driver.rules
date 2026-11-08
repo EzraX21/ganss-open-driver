@@ -1,15 +1,17 @@
 # /etc/udev/rules.d/99-ganss-open-driver.rules
-# GANSS GS3108T-PRO / 2.4G 接收器 / Sonix SN8F2250 ISP
+# GANSS 带屏键盘 / 2.4G 接收器 / Sonix SN8F2250 ISP
 #
 # 安装：
 #   sudo install -m 0644 99-ganss-open-driver.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules
 #   sudo udevadm trigger
 #
-# 规则把设备分给 wheel 组并设为 0660。若你的用户不在 wheel 组，
+# 规则把设备分给 wheel 组并设为 0660。若你的用户不在该组，
 # 请把 GROUP 改成自己的组；也可以改用 TAG+="uaccess"（依赖 systemd-logind）。
+#
+# 已支持型号：GS3108T-PRO
 
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", MODE="0660", GROUP="wheel"
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32c2", ATTRS{idProduct}=="0066", MODE="0660", GROUP="wheel"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8009", MODE="0660", GROUP="wheel"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8801", MODE="0660", GROUP="wheel"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32c2", ATTRS{idProduct}=="0066", MODE="0660", GROUP="wheel"

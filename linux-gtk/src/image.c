@@ -1,4 +1,4 @@
-/* image.c —— 用 gdk-pixbuf 解码图片并统一成 240x135 RGB888 帧。
+/* image.c —— 用 gdk-pixbuf 解码图片并统一成型号屏幕尺寸的 RGB888 帧。
  *
  * gdk-pixbuf 覆盖 GIF（含动画）、PNG、JPEG、WebP、BMP 等格式。
  * 缩放 / 黑边 / 透明合成逻辑对应 docs/protocol.md 第 7 节。
@@ -36,8 +36,8 @@ static void canvas_to_rgb(GdkPixbuf *pb, uint8_t *out)
     }
 }
 
-/* 把一帧缩放/居中到 240x135 黑底画布，再转成 RGB888。 */
-static uint8_t *fit_frame(GdkPixbuf *src, int stretch)
+/* 把一帧缩放/居中到 width x height 黑底画布，再转成 RGB888。 */
+static uint8_t *fit_frame(GdkPixbuf *src, int stretch, int width, int height)
 {
     int sw = gdk_pixbuf_get_width(src);
     int sh = gdk_pixbuf_get_height(src);
@@ -45,20 +45,20 @@ static uint8_t *fit_frame(GdkPixbuf *src, int stretch)
         return NULL;
 
     GdkPixbuf *canvas = gdk_pixbuf_new(GDK_COLORSPACE_RGB, FALSE, 8,
-                                       GANSS_OPEN_DRIVER_SCREEN_W, GANSS_OPEN_DRIVER_SCREEN_H);
+                                       width, height);
     if (!canvas)
         return NULL;
     gdk_pixbuf_fill(canvas, 0x000000);
 
     if (stretch) {
         gdk_pixbuf_composite(src, canvas, 0, 0,
-                             GANSS_OPEN_DRIVER_SCREEN_W, GANSS_OPEN_DRIVER_SCREEN_H, 0, 0,
-                             (double)GANSS_OPEN_DRIVER_SCREEN_W / sw,
-                             (double)GANSS_OPEN_DRIVER_SCREEN_H / sh,
+                             width, height, 0, 0,
+                             (double)width / sw,
+                             (double)height / sh,
                              GDK_INTERP_BILINEAR, 255);
     } else {
-        double scale = (double)GANSS_OPEN_DRIVER_SCREEN_W / sw;
-        double sy = (double)GANSS_OPEN_DRIVER_SCREEN_H / sh;
+        double scale = (double)width / sw;
+        double sy = (double)height / sh;
         if (sy < scale)
             scale = sy;
         int nw = (int)lround(sw * scale);
@@ -67,18 +67,18 @@ static uint8_t *fit_frame(GdkPixbuf *src, int stretch)
             nw = 1;
         if (nh < 1)
             nh = 1;
-        if (nw > GANSS_OPEN_DRIVER_SCREEN_W)
-            nw = GANSS_OPEN_DRIVER_SCREEN_W;
-        if (nh > GANSS_OPEN_DRIVER_SCREEN_H)
-            nh = GANSS_OPEN_DRIVER_SCREEN_H;
-        int ox = (GANSS_OPEN_DRIVER_SCREEN_W - nw) / 2;
-        int oy = (GANSS_OPEN_DRIVER_SCREEN_H - nh) / 2;
+        if (nw > width)
+            nw = width;
+        if (nh > height)
+            nh = height;
+        int ox = (width - nw) / 2;
+        int oy = (height - nh) / 2;
         gdk_pixbuf_composite(src, canvas, ox, oy, nw, nh, 0, 0,
                              (double)nw / sw, (double)nh / sh,
                              GDK_INTERP_BILINEAR, 255);
     }
 
-    uint8_t *rgb = malloc((size_t)GANSS_OPEN_DRIVER_SCREEN_W * GANSS_OPEN_DRIVER_SCREEN_H * 3);
+    uint8_t *rgb = malloc((size_t)width * height * 3);
     if (rgb)
         canvas_to_rgb(canvas, rgb);
     g_object_unref(canvas);
@@ -86,12 +86,17 @@ static uint8_t *fit_frame(GdkPixbuf *src, int stretch)
 }
 
 int ganss_open_driver_load_image(const char *path, int stretch, int max_frames,
+                     const ganss_open_driver_profile *profile,
                      ganss_open_driver_frame **frames_out, int *count_out, char **err)
 {
     *frames_out = NULL;
     *count_out = 0;
+    if (!profile)
+        profile = ganss_open_driver_default_profile();
     if (max_frames < 1)
-        max_frames = GANSS_OPEN_DRIVER_MAX_FRAMES;
+        max_frames = profile->max_frames;
+    int width = profile->screen_w;
+    int height = profile->screen_h;
 
     GError *e = NULL;
     GdkPixbufAnimation *anim = gdk_pixbuf_animation_new_from_file(path, &e);
@@ -165,7 +170,7 @@ int ganss_open_driver_load_image(const char *path, int stretch, int max_frames,
 
     for (int i = 0; i < n; i++) {
         GdkPixbuf *pb = g_ptr_array_index(pixbufs, i);
-        frames[i].rgb = fit_frame(pb, stretch);
+        frames[i].rgb = fit_frame(pb, stretch, width, height);
         frames[i].delay_ms = g_array_index(delays, int, i);
         if (!frames[i].rgb) {
             for (int j = 0; j < i; j++)

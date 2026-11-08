@@ -46,30 +46,34 @@ public static class Protocol
     }
 
     /// <summary>
-    /// 打包完整屏幕缓冲区。frames 每项必须是 240*135*3 字节；delays 单位毫秒。
+    /// 打包完整屏幕缓冲区。frames 每项必须是 profile 屏幕尺寸对应的 RGB888；
+    /// delays 单位毫秒。profile 为 null 时用默认型号。
     /// </summary>
     public static byte[] BuildBuffer(IReadOnlyList<byte[]> frames,
-                                     IReadOnlyList<int> delays)
+                                     IReadOnlyList<int> delays,
+                                     DeviceProfile? profile = null)
     {
+        profile ??= Profiles.Default;
         if (frames.Count < 1)
             throw new ArgumentException("没有可上传的帧", nameof(frames));
 
-        int n = Math.Min(frames.Count, MaxFrames);
-        int total = Head + n * FrameBytes;
+        int frameBytes = profile.FrameBytes;
+        int n = Math.Min(frames.Count, profile.MaxFrames);
+        int total = profile.Head + n * frameBytes;
         var buf = new byte[total];
         Array.Fill(buf, (byte)0xFF);
         buf[0] = (byte)n;
         for (int i = 0; i < n; i++)
             buf[1 + i] = DelayToByte(delays.Count > i ? delays[i] : 100);
 
-        int dst = Head;
+        int dst = profile.Head;
         for (int i = 0; i < n; i++)
         {
             var rgb = frames[i];
-            if (rgb.Length != ScreenW * ScreenH * 3)
+            if (rgb.Length != profile.ScreenW * profile.ScreenH * 3)
                 throw new ArgumentException($"第 {i + 1} 帧长度不对：{rgb.Length}");
-            RgbTo565(rgb, buf.AsSpan(dst, FrameBytes));
-            dst += FrameBytes;
+            RgbTo565(rgb, buf.AsSpan(dst, frameBytes));
+            dst += frameBytes;
         }
         return buf;
     }

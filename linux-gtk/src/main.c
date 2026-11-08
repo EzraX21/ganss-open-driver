@@ -25,6 +25,7 @@ typedef struct {
     GtkButton     *imagebtn;
 
     GtkDropDown   *mode;
+    GtkDropDown   *profile;
     AdwSpinRow    *slot;
     AdwSpinRow    *delay;
     AdwSpinRow    *maxframes;
@@ -44,6 +45,7 @@ typedef struct {
     int            v_maxframes;
     int            v_stretch;
     char           v_mode[8];
+    const ganss_open_driver_profile *v_profile;
 } App;
 
 static App g_app;
@@ -84,6 +86,15 @@ static const char *mode_string(App *a)
     case 2:  return "2.4g";
     default: return "auto";
     }
+}
+
+static const ganss_open_driver_profile *selected_profile(App *a)
+{
+    guint idx = gtk_drop_down_get_selected(a->profile);
+    const ganss_open_driver_profile *p = ganss_open_driver_profile_at(idx);
+    if (!p)
+        p = ganss_open_driver_default_profile();
+    return p;
 }
 
 static void on_refresh(GtkButton *btn, gpointer user)
@@ -185,7 +196,7 @@ static void on_probe(GtkButton *btn, gpointer user)
     const char *mode = mode_string(a);
     ganss_open_driver_device ctrl, bulk;
     char *err = NULL;
-    if (ganss_open_driver_find_target(mode, &ctrl, &bulk, &err) != 0) {
+    if (ganss_open_driver_find_target(mode, selected_profile(a), &ctrl, &bulk, &err) != 0) {
         log_append(a, "探测失败：%s", err ? err : "找不到通道");
         return;
     }
@@ -297,7 +308,7 @@ static gpointer upload_thread(gpointer data)
     ganss_open_driver_frame *frames = NULL;
     int count = 0;
     if (ganss_open_driver_load_image(a->imagepath, a->v_stretch, a->v_maxframes,
-                         &frames, &count, &err) != 0) {
+                         a->v_profile, &frames, &count, &err) != 0) {
         m->rc = -1;
         snprintf(m->err, sizeof(m->err), "%s", err ? err : "解码失败");
         g_idle_add(done_idle, m);
@@ -305,7 +316,7 @@ static gpointer upload_thread(gpointer data)
     }
 
     m->rc = ganss_open_driver_upload_frames(frames, count, a->v_delay, a->v_mode,
-                                a->v_slot, 1, on_progress, a, &m->result,
+                                a->v_slot, 1, a->v_profile, on_progress, a, &m->result,
                                 &err);
     if (m->rc != 0)
         snprintf(m->err, sizeof(m->err), "%s", err ? err : "未知错误");
@@ -331,6 +342,7 @@ static void on_upload(GtkButton *btn, gpointer user)
     a->v_delay = (int)adw_spin_row_get_value(a->delay);
     a->v_maxframes = (int)adw_spin_row_get_value(a->maxframes);
     a->v_stretch = adw_switch_row_get_active(a->stretch) ? 1 : 0;
+    a->v_profile = selected_profile(a);
     snprintf(a->v_mode, sizeof(a->v_mode), "%s", mode_string(a));
 
     if (a->v_slot < 1 || a->v_slot > 255) {
@@ -345,8 +357,8 @@ static void on_upload(GtkButton *btn, gpointer user)
     gtk_progress_bar_set_fraction(a->bar, 0.0);
     gtk_progress_bar_set_text(a->bar, "准备…");
     set_status(a, "准备…");
-    log_append(a, "开始上传：%s（模式 %s，槽位 %d）",
-               a->imagepath, a->v_mode, a->v_slot);
+    log_append(a, "开始上传：%s（型号 %s，模式 %s，槽位 %d）",
+               a->imagepath, a->v_profile->key, a->v_mode, a->v_slot);
 
     GThread *thread = g_thread_new("upload", upload_thread, a);
     g_thread_unref(thread);
@@ -360,7 +372,7 @@ static GtkWidget *build_device_group(App *a)
         adw_preferences_group_new());
     adw_preferences_group_set_title(group, "设备");
     adw_preferences_group_set_description(group,
-        "自动识别 GS3108T-PRO 与 2.4G 接收器的各个 HID 接口。");
+        "自动识别 GANSS 键盘与 2.4G 接收器的各个 HID 接口。");
 
     AdwActionRow *row = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), "当前接口");
@@ -384,7 +396,7 @@ static GtkWidget *build_screen_group(App *a)
         adw_preferences_group_new());
     adw_preferences_group_set_title(group, "屏幕图片");
     adw_preferences_group_set_description(group,
-        "支持 GIF（动画，最多 108 帧）与 PNG / JPEG / WebP / BMP（单帧）。");
+        "支持 GIF（动画）与 PNG / JPEG / WebP / BMP（单帧）；尺寸按型号自动适配。");
 
     a->imagerow = ADW_ACTION_ROW(adw_action_row_new());
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->imagerow), "图片");
@@ -403,6 +415,23 @@ static GtkWidget *build_screen_group(App *a)
     adw_combo_row_set_model(ADW_COMBO_ROW(a->mode), G_LIST_MODEL(ml));
     g_object_unref(ml);
     adw_preferences_group_add(group, GTK_WIDGET(a->mode));
+
+    a->profile = GTK_DROP_DOWN(adw_combo_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->profile), "型号");
+    {
+        GtkStringList *pl = gtk_string_list_new(NULL);
+        size_t n = ganss_open_driver_profile_count();
+        for (size_t i = 0; i < n; i++) {
+            const ganss_open_driver_profile *p = ganss_open_driver_profile_at(i);
+            char label[160];
+            snprintf(label, sizeof(label), "%s（%dx%d）",
+                     p->key, p->screen_w, p->screen_h);
+            gtk_string_list_append(pl, label);
+        }
+        adw_combo_row_set_model(ADW_COMBO_ROW(a->profile), G_LIST_MODEL(pl));
+        g_object_unref(pl);
+    }
+    adw_preferences_group_add(group, GTK_WIDGET(a->profile));
 
     a->slot = ADW_SPIN_ROW(adw_spin_row_new_with_range(1, 255, 1));
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->slot), "屏幕槽位");
@@ -494,13 +523,13 @@ static void activate(GtkApplication *app, gpointer user)
     App *a = &g_app;
 
     a->win = ADW_APPLICATION_WINDOW(adw_application_window_new(app));
-    gtk_window_set_title(GTK_WINDOW(a->win), "GANSS GS3108T-PRO 屏幕工具");
+    gtk_window_set_title(GTK_WINDOW(a->win), "GANSS 带屏键盘屏幕工具");
     gtk_window_set_default_size(GTK_WINDOW(a->win), 620, 780);
 
     AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
     AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
     adw_header_bar_set_title_widget(hb,
-        GTK_WIDGET(adw_window_title_new("GANSS GS3108T-PRO", "屏幕换图")));
+        GTK_WIDGET(adw_window_title_new("GANSS 带屏键盘", "屏幕换图")));
     adw_toolbar_view_add_top_bar(tv, GTK_WIDGET(hb));
 
     GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 24);

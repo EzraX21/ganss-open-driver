@@ -25,6 +25,8 @@ extern "C" {
 
 /* ---------------------------------------------------------------- 常量 */
 
+/* 默认型号（GS3108T-PRO）的屏幕参数。真正的打包/解码按传入的型号 profile 走，
+ * 这里保留这些宏只是为了让不关心多型号的调用方有个默认值可用。 */
 #define GANSS_OPEN_DRIVER_SCREEN_W 240
 #define GANSS_OPEN_DRIVER_SCREEN_H 135
 #define GANSS_OPEN_DRIVER_MAX_FRAMES 108
@@ -37,6 +39,40 @@ extern "C" {
 #define GANSS_OPEN_DRIVER_CTRL_FEATURE_LEN 64
 #define GANSS_OPEN_DRIVER_BULK_OUTPUT_LEN 4096
 #define GANSS_OPEN_DRIVER_STREAM_LEN 32
+
+/* ---------------------------------------------------------------- 型号 */
+
+/* 一个键盘型号的静态参数。屏幕尺寸等因型号而异，VID/PID 用于识别设备。
+ * 新增型号只需在 profiles.c 的 BUILTIN 表里加一条。 */
+typedef struct {
+    const char *key;         /* 稳定标识，如 "GS3108T-PRO" */
+    const char *name;        /* 展示名，如 "GANSS GS3108T-PRO" */
+    uint16_t    usb_vid;     /* 有线模式的 VID/PID */
+    uint16_t    usb_pid;
+    uint16_t    wl_vid;      /* 2.4G 模式的 VID/PID */
+    uint16_t    wl_pid;
+    int         screen_w;
+    int         screen_h;
+    int         max_frames;
+    unsigned    head;        /* gif_headlength，缓冲区头部长度 */
+} ganss_open_driver_profile;
+
+/* 默认型号（GS3108T-PRO）。 */
+const ganss_open_driver_profile *ganss_open_driver_default_profile(void);
+/* 内置型号表。 */
+size_t ganss_open_driver_profile_count(void);
+const ganss_open_driver_profile *ganss_open_driver_profile_at(size_t index);
+/* 按 key（不区分大小写）查型号，找不到返回 NULL。 */
+const ganss_open_driver_profile *ganss_open_driver_profile_find(const char *key);
+/* 按 VID/PID 查型号，找不到返回 NULL。 */
+const ganss_open_driver_profile *ganss_open_driver_profile_for_vidpid(uint16_t vid,
+                                                                      uint16_t pid);
+int ganss_open_driver_profile_has_vidpid(const ganss_open_driver_profile *p,
+                                         uint16_t vid, uint16_t pid);
+/* 是否属于已知设备（内置型号 + 附加设备）。 */
+int ganss_open_driver_known_vidpid(uint16_t vid, uint16_t pid);
+/* VID/PID 对应的展示名，找不到返回 NULL。 */
+const char *ganss_open_driver_name_for_vidpid(uint16_t vid, uint16_t pid);
 
 /* ---------------------------------------------------------------- 错误 */
 
@@ -98,21 +134,24 @@ int  ganss_open_driver_send_command(int fd, uint8_t opcode,
 
 void ganss_open_driver_rgb_to_565(const uint8_t *rgb, size_t npixels, uint8_t *out);
 
-/* 打包完整屏幕缓冲区。frames 每项 240*135*3 字节，delays 单位毫秒。
+/* 打包完整屏幕缓冲区。frames 每项 profile->screen_w * profile->screen_h * 3 字节，
+ * delays 单位毫秒。profile 为 NULL 时用默认型号。
  * 成功返回 0，*out 用 malloc 分配（调用方 free），*out_len 为长度。 */
 int  ganss_open_driver_build_buffer(const uint8_t *const *frames, const int *delays,
-                        int nframes, uint8_t **out, size_t *out_len,
-                        char **err);
+                        int nframes, const ganss_open_driver_profile *profile,
+                        uint8_t **out, size_t *out_len, char **err);
 
 /* ---------------------------------------------------------------- 图片 */
 
 typedef struct {
-    uint8_t *rgb;       /* 240*135*3 */
+    uint8_t *rgb;       /* profile->screen_w * screen_h * 3 */
     int      delay_ms;
 } ganss_open_driver_frame;
 
-/* 解码图片为统一尺寸的帧列表（不超过 max_frames 帧）。 */
+/* 解码图片为统一尺寸的帧列表（不超过 max_frames 帧）。
+ * profile 决定目标尺寸；为 NULL 时用默认型号。max_frames<=0 时用 profile 上限。 */
 int  ganss_open_driver_load_image(const char *path, int stretch, int max_frames,
+                      const ganss_open_driver_profile *profile,
                       ganss_open_driver_frame **frames, int *count, char **err);
 void ganss_open_driver_frames_free(ganss_open_driver_frame *frames, int count);
 
@@ -123,6 +162,7 @@ typedef void (*ganss_open_driver_progress_fn)(const char *stage, int done, int t
 
 typedef struct {
     char   mode[8];        /* "usb" / "2.4g" */
+    char   profile[64];    /* 实际使用的型号 key */
     int    frames;
     int    units;          /* 块数或包数 */
     int    data_len;
@@ -133,23 +173,28 @@ typedef struct {
 
 /* 找到上传通道。
  * mode = "auto" / "usb" / "2.4g"。
+ * profile 指定时只在它的 VID/PID 里找；为 NULL 时优先在所有已知型号里找，
+ * 都没有再退回到按 HID 接口特征匹配任意厂商接口。
  * 成功时 *ctrl 必有值，2.4G 模式 *bulk 的 path 为空字符串。 */
 int  ganss_open_driver_find_target(const char *mode,
+                       const ganss_open_driver_profile *profile,
                        ganss_open_driver_device *ctrl, ganss_open_driver_device *bulk, char **err);
 
 /* 把已解码的帧打包并上传。
- * delay_override_ms > 0 时覆盖每帧延迟。
+ * delay_override_ms > 0 时覆盖每帧延迟。profile 为 NULL 时按设备自动识别。
  * 返回 0 成功；否则 *err 有说明，*result 里前半部分字段仍有效。 */
 int  ganss_open_driver_upload_frames(const ganss_open_driver_frame *frames, int count,
                          int delay_override_ms,
                          const char *mode, int slot, int verify,
+                         const ganss_open_driver_profile *profile,
                          ganss_open_driver_progress_fn cb, void *user,
                          ganss_open_driver_upload_result *result, char **err);
 
 /* 便捷函数：解码 + 上传。 */
 int  ganss_open_driver_upload_image(const char *path, const char *mode, int slot,
                         int delay_override_ms, int max_frames, int stretch,
-                        int verify, ganss_open_driver_progress_fn cb, void *user,
+                        int verify, const ganss_open_driver_profile *profile,
+                        ganss_open_driver_progress_fn cb, void *user,
                         ganss_open_driver_upload_result *result, char **err);
 
 #ifdef __cplusplus

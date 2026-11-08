@@ -13,7 +13,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-static int cmd_list(void)
+static int cmd_list(int all)
 {
     printf("%-6s %-6s %-4s %-10s %-14s %-24s %s\n",
            "VID", "PID", "IF", "USAGE", "REPORT", "PRODUCT", "PATH");
@@ -21,8 +21,10 @@ static int cmd_list(void)
                    "----------------------------------------");
     ganss_open_driver_device_list list;
     char *err = NULL;
-    if (ganss_open_driver_list_devices(&list, 1, &err) != 0) {
+    if (ganss_open_driver_list_devices(&list, all ? 0 : 1, &err) != 0) {
         fprintf(stderr, "%s\n", err ? err : "枚举失败");
+        if (!all)
+            fprintf(stderr, "可用 `list --all` 查看全部 HID 接口。\n");
         return 1;
     }
     for (size_t i = 0; i < list.count; i++) {
@@ -42,11 +44,26 @@ static int cmd_list(void)
     return 0;
 }
 
-static int cmd_probe(const char *mode)
+/* 把 --profile 的字符串解析成型号；为 NULL/空用默认型号。 */
+static const ganss_open_driver_profile *resolve_profile(const char *key)
+{
+    if (!key || !key[0])
+        return ganss_open_driver_default_profile();
+    const ganss_open_driver_profile *p = ganss_open_driver_profile_find(key);
+    if (!p) {
+        fprintf(stderr, "未知型号 '%s'，可选：", key);
+        for (size_t i = 0; i < ganss_open_driver_profile_count(); i++)
+            fprintf(stderr, " %s", ganss_open_driver_profile_at(i)->key);
+        fprintf(stderr, "\n");
+    }
+    return p;
+}
+
+static int cmd_probe(const char *mode, const ganss_open_driver_profile *profile)
 {
     ganss_open_driver_device ctrl, bulk;
     char *err = NULL;
-    if (ganss_open_driver_find_target(mode, &ctrl, &bulk, &err) != 0) {
+    if (ganss_open_driver_find_target(mode, profile, &ctrl, &bulk, &err) != 0) {
         fprintf(stderr, "%s\n", err ? err : "找不到通道");
         return 1;
     }
@@ -88,13 +105,15 @@ static void progress(const char *stage, int done, int total, void *user)
 
 static int cmd_upload(int argc, char **argv)
 {
-    const char *image = NULL, *mode = "auto";
-    int slot = 1, delay = 0, max_frames = GANSS_OPEN_DRIVER_MAX_FRAMES;
+    const char *image = NULL, *mode = "auto", *profile_key = NULL;
+    int slot = 1, delay = 0, max_frames = 0;
     int stretch = 0, verify = 1, dry_run = 0;
 
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--mode") && i + 1 < argc)
             mode = argv[++i];
+        else if (!strcmp(argv[i], "--profile") && i + 1 < argc)
+            profile_key = argv[++i];
         else if (!strcmp(argv[i], "--slot") && i + 1 < argc)
             slot = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--delay") && i + 1 < argc)
@@ -115,10 +134,15 @@ static int cmd_upload(int argc, char **argv)
         return 2;
     }
 
+    const ganss_open_driver_profile *profile = resolve_profile(profile_key);
+    if (!profile)
+        return 2;
+
     char *err = NULL;
     ganss_open_driver_frame *frames = NULL;
     int count = 0;
-    if (ganss_open_driver_load_image(image, stretch, max_frames, &frames, &count, &err) != 0) {
+    if (ganss_open_driver_load_image(image, stretch, max_frames, profile,
+                                     &frames, &count, &err) != 0) {
         fprintf(stderr, "%s\n", err ? err : "解码失败");
         return 1;
     }
@@ -129,8 +153,12 @@ static int cmd_upload(int argc, char **argv)
         if (frames[i].delay_ms > dmax)
             dmax = frames[i].delay_ms;
     }
-    size_t buflen = GANSS_OPEN_DRIVER_HEAD + (size_t)count * GANSS_OPEN_DRIVER_FRAME_BYTES;
+    size_t buflen = profile->head +
+                    (size_t)count * (size_t)profile->screen_w * profile->screen_h * 2;
 
+    printf("型号：%s（%dx%d，最多 %d 帧）\n",
+           profile->key, profile->screen_w, profile->screen_h,
+           profile->max_frames);
     printf("图片：%s\n", image);
     printf("帧数：%d，延迟：%d..%d ms，缓冲区：%zu 字节\n",
            count, dmin, dmax, buflen);
@@ -143,7 +171,7 @@ static int cmd_upload(int argc, char **argv)
 
     ganss_open_driver_upload_result res;
     int rc = ganss_open_driver_upload_frames(frames, count, delay, mode, slot, verify,
-                                 progress, NULL, &res, &err);
+                                 profile, progress, NULL, &res, &err);
     ganss_open_driver_frames_free(frames, count);
     if (rc != 0) {
         fprintf(stderr, "上传失败：%s\n", err ? err : "未知错误");
@@ -162,14 +190,25 @@ int main(int argc, char **argv)
         return 2;
     }
     const char *cmd = argv[1];
-    if (!strcmp(cmd, "list"))
-        return cmd_list();
-    if (!strcmp(cmd, "probe")) {
-        const char *mode = "auto";
+    if (!strcmp(cmd, "list")) {
+        int all = 0;
         for (int i = 2; i < argc; i++)
+            if (!strcmp(argv[i], "--all"))
+                all = 1;
+        return cmd_list(all);
+    }
+    if (!strcmp(cmd, "probe")) {
+        const char *mode = "auto", *profile_key = NULL;
+        for (int i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--mode") && i + 1 < argc)
                 mode = argv[++i];
-        return cmd_probe(mode);
+            else if (!strcmp(argv[i], "--profile") && i + 1 < argc)
+                profile_key = argv[++i];
+        }
+        const ganss_open_driver_profile *profile = resolve_profile(profile_key);
+        if (!profile)
+            return 2;
+        return cmd_probe(mode, profile);
     }
     if (!strcmp(cmd, "upload"))
         return cmd_upload(argc - 2, argv + 2);

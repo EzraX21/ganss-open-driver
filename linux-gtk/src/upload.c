@@ -34,6 +34,7 @@ static void copy_device(ganss_open_driver_device *dst, const ganss_open_driver_d
 }
 
 int ganss_open_driver_find_target(const char *mode,
+                      const ganss_open_driver_profile *profile,
                       ganss_open_driver_device *ctrl, ganss_open_driver_device *bulk, char **err)
 {
     if (strcmp(mode, "auto") && strcmp(mode, "usb") && strcmp(mode, "2.4g")) {
@@ -42,14 +43,32 @@ int ganss_open_driver_find_target(const char *mode,
     }
 
     ganss_open_driver_device_list list;
-    if (ganss_open_driver_list_devices(&list, 1, err) != 0)
+    /* 取全部 HID 接口，再按下面的规则筛选，便于适配尚未登记的新型号。 */
+    if (ganss_open_driver_list_devices(&list, 0, err) != 0)
         return -1;
+
+    /* 没有指定型号时，先看场上有没有任何已知型号；有就只认已知，避免误配
+     * 到无关的厂商接口；没有才放宽到“任意厂商接口特征匹配”。 */
+    int restrict_known = 0;
+    if (!profile) {
+        for (size_t i = 0; i < list.count; i++) {
+            if (ganss_open_driver_known_vidpid(list.items[i].vid, list.items[i].pid)) {
+                restrict_known = 1;
+                break;
+            }
+        }
+    }
 
     const ganss_open_driver_device *usb_ctrl = NULL, *usb_bulk = NULL, *stream = NULL;
     for (size_t i = 0; i < list.count; i++) {
         const ganss_open_driver_device *d = &list.items[i];
-        if (d->vid != 0x05AC && d->vid != 0x32C2)
-            continue;
+        if (profile) {
+            if (!ganss_open_driver_profile_has_vidpid(profile, d->vid, d->pid))
+                continue;
+        } else if (restrict_known) {
+            if (!ganss_open_driver_known_vidpid(d->vid, d->pid))
+                continue;
+        }
         if (d->usage_page < 0xFF00)
             continue;
         if (d->report_feat >= GANSS_OPEN_DRIVER_CTRL_FEATURE_LEN && !usb_ctrl)
@@ -86,7 +105,7 @@ int ganss_open_driver_find_target(const char *mode,
     } else {
         ganss_open_driver_set_error(err,
             "没有找到可用的屏幕上传通道。有线需要 Feature=64 + Output=4096，"
-            "2.4G 需要 32/32 字节厂商接口。");
+            "2.4G 需要 32/32 字节厂商接口。可用 `list --all` 查看当前接口。");
     }
 
     ganss_open_driver_device_list_free(&list);
@@ -246,6 +265,7 @@ static int upload_stream(const ganss_open_driver_device *dev, const uint8_t *dat
 int ganss_open_driver_upload_frames(const ganss_open_driver_frame *frames, int count,
                         int delay_override_ms,
                         const char *mode, int slot, int verify,
+                        const ganss_open_driver_profile *profile,
                         ganss_open_driver_progress_fn cb, void *user,
                         ganss_open_driver_upload_result *result, char **err)
 {
@@ -262,11 +282,24 @@ int ganss_open_driver_upload_frames(const ganss_open_driver_frame *frames, int c
         return -1;
     }
 
+    ganss_open_driver_device ctrl, bulk;
+    if (ganss_open_driver_find_target(mode, profile, &ctrl, &bulk, err) != 0)
+        return -1;
+
+    /* 型号：显式指定优先；否则按设备 VID/PID 识别，识别不出用默认型号。 */
+    const ganss_open_driver_profile *prof = profile;
+    if (!prof)
+        prof = ganss_open_driver_profile_for_vidpid(ctrl.vid, ctrl.pid);
+    if (!prof)
+        prof = ganss_open_driver_default_profile();
+
     const uint8_t **rgbs = malloc(sizeof(uint8_t *) * count);
     int *delays = malloc(sizeof(int) * count);
     if (!rgbs || !delays) {
         free(rgbs);
         free(delays);
+        ganss_open_driver_device_free(&ctrl);
+        ganss_open_driver_device_free(&bulk);
         ganss_open_driver_set_error(err, "内存不足");
         return -1;
     }
@@ -280,22 +313,19 @@ int ganss_open_driver_upload_frames(const ganss_open_driver_frame *frames, int c
 
     uint8_t *data = NULL;
     size_t len = 0;
-    if (ganss_open_driver_build_buffer(rgbs, delays, count, &data, &len, err) != 0) {
+    if (ganss_open_driver_build_buffer(rgbs, delays, count, prof, &data, &len, err) != 0) {
         free(rgbs);
         free(delays);
+        ganss_open_driver_device_free(&ctrl);
+        ganss_open_driver_device_free(&bulk);
         return -1;
     }
     free(rgbs);
     free(delays);
 
-    ganss_open_driver_device ctrl, bulk;
-    if (ganss_open_driver_find_target(mode, &ctrl, &bulk, err) != 0) {
-        free(data);
-        return -1;
-    }
-
     result->frames = count;
     result->data_len = (int)len;
+    snprintf(result->profile, sizeof(result->profile), "%s", prof->key);
     snprintf(result->ctrl_path, sizeof(result->ctrl_path), "%s", ctrl.path);
     snprintf(result->bulk_path, sizeof(result->bulk_path), "%s", bulk.path);
 
@@ -321,15 +351,17 @@ int ganss_open_driver_upload_frames(const ganss_open_driver_frame *frames, int c
 
 int ganss_open_driver_upload_image(const char *path, const char *mode, int slot,
                        int delay_override_ms, int max_frames, int stretch,
-                       int verify, ganss_open_driver_progress_fn cb, void *user,
+                       int verify, const ganss_open_driver_profile *profile,
+                       ganss_open_driver_progress_fn cb, void *user,
                        ganss_open_driver_upload_result *result, char **err)
 {
     ganss_open_driver_frame *frames = NULL;
     int count = 0;
-    if (ganss_open_driver_load_image(path, stretch, max_frames, &frames, &count, err) != 0)
+    if (ganss_open_driver_load_image(path, stretch, max_frames, profile,
+                                     &frames, &count, err) != 0)
         return -1;
     int rc = ganss_open_driver_upload_frames(frames, count, delay_override_ms, mode, slot,
-                                 verify, cb, user, result, err);
+                                 verify, profile, cb, user, result, err);
     ganss_open_driver_frames_free(frames, count);
     return rc;
 }
