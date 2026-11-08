@@ -2,7 +2,7 @@
 #
 # 依赖：gtk4、libadwaita-1、gdk-pixbuf-2.0（用 pkg-config 取编译参数）
 # 用法：
-#   make            # 生成 ganssctl-gtk 与 ganssctl-cli
+#   make            # 生成 ganss-open-driver-gtk 与 ganss-open-driver-cli
 #   make cli        # 只生成命令行版本
 #   sudo make install
 
@@ -16,10 +16,10 @@ BINDIR ?= $(PREFIX)/bin
 APPDIR ?= $(PREFIX)/share/applications
 
 LIB_SRC = src/protocol.c src/hid.c src/image.c src/upload.c
-HDR = src/ganss.h src/ganss_internal.h
+HDR = src/ganss_open_driver.h src/ganss_open_driver_internal.h
 
-GUI = ganssctl-gtk
-CLI = ganssctl-cli
+GUI = ganss-open-driver-gtk
+CLI = ganss-open-driver-cli
 
 all: $(GUI) $(CLI)
 
@@ -34,8 +34,8 @@ cli: $(CLI)
 install: all
 	install -Dm755 $(GUI) $(DESTDIR)$(BINDIR)/$(GUI)
 	install -Dm755 $(CLI) $(DESTDIR)$(BINDIR)/$(CLI)
-	install -Dm644 data/io.github.ganssctl.GanssCtl.desktop \
-		$(DESTDIR)$(APPDIR)/io.github.ganssctl.GanssCtl.desktop
+	install -Dm644 data/io.github.ganss_open_driver.GanssOpenDriver.desktop \
+		$(DESTDIR)$(APPDIR)/io.github.ganss_open_driver.GanssOpenDriver.desktop
 
 clean:
 	rm -f $(GUI) $(CLI)

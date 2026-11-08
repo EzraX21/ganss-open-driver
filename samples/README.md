@@ -21,7 +21,7 @@ cp /path/to/DeviceDriver/gif/GS3108T-PRO/0.gif samples/official.gif
 - 命令行也可以直接上传：
 
 ```bash
-python3 ganssctl.py lcd-upload samples/official.gif
+python3 ganss-open-driver.py lcd-upload samples/official.gif
 ```
 
 如果这里没有文件，菜单会提示你手动输入官方 GIF 的路径。

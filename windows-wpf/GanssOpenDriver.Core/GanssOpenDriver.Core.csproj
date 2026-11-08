@@ -9,8 +9,8 @@
     <LangVersion>latest</LangVersion>
     <UseWPF>true</UseWPF>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <AssemblyName>GanssCtl.Core</AssemblyName>
-    <RootNamespace>GanssCtl.Core</RootNamespace>
+    <AssemblyName>GanssOpenDriver.Core</AssemblyName>
+    <RootNamespace>GanssOpenDriver.Core</RootNamespace>
   </PropertyGroup>
 
 </Project>

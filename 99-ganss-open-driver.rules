@@ -1,8 +1,8 @@
-# /etc/udev/rules.d/99-ganss-hid.rules
+# /etc/udev/rules.d/99-ganss-open-driver.rules
 # GANSS GS3108T-PRO / 2.4G 接收器 / Sonix SN8F2250 ISP
 #
 # 安装：
-#   sudo install -m 0644 99-ganss-hid.rules /etc/udev/rules.d/
+#   sudo install -m 0644 99-ganss-open-driver.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules
 #   sudo udevadm trigger
 #

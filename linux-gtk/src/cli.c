@@ -1,12 +1,12 @@
 /* cli.c —— 无界面的命令行前端，方便脚本化与真机验证。
  *
  * 用法：
- *   ganssctl-cli list
- *   ganssctl-cli probe [--mode auto|usb|2.4g]
- *   ganssctl-cli upload <图片> [--mode M] [--slot N] [--delay MS]
+ *   ganss-open-driver-cli list
+ *   ganss-open-driver-cli probe [--mode auto|usb|2.4g]
+ *   ganss-open-driver-cli upload <图片> [--mode M] [--slot N] [--delay MS]
  *                         [--max-frames N] [--stretch] [--no-verify] [--dry-run]
  */
-#include "ganss.h"
+#include "ganss_open_driver.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,47 +19,47 @@ static int cmd_list(void)
            "VID", "PID", "IF", "USAGE", "REPORT", "PRODUCT", "PATH");
     printf("%s\n", "------------------------------------------------------"
                    "----------------------------------------");
-    ganss_device_list list;
+    ganss_open_driver_device_list list;
     char *err = NULL;
-    if (ganss_list_devices(&list, 1, &err) != 0) {
+    if (ganss_open_driver_list_devices(&list, 1, &err) != 0) {
         fprintf(stderr, "%s\n", err ? err : "枚举失败");
         return 1;
     }
     for (size_t i = 0; i < list.count; i++) {
-        ganss_device *d = &list.items[i];
+        ganss_open_driver_device *d = &list.items[i];
         char report[32];
         snprintf(report, sizeof(report), "I%d/O%d/F%d",
                  d->report_in, d->report_out, d->report_feat);
         printf("%04x   %04x   %-4d %04x:%-4x %-14s %-24s %s\n",
                d->vid, d->pid, d->interface, d->usage_page, d->usage,
-               report, ganss_device_name(d), d->path);
+               report, ganss_open_driver_device_name(d), d->path);
         struct stat st;
         if (stat(d->path, &st) == 0)
             printf("       %04o uid=%d gid=%d\n",
                    st.st_mode & 0777, st.st_uid, st.st_gid);
     }
-    ganss_device_list_free(&list);
+    ganss_open_driver_device_list_free(&list);
     return 0;
 }
 
 static int cmd_probe(const char *mode)
 {
-    ganss_device ctrl, bulk;
+    ganss_open_driver_device ctrl, bulk;
     char *err = NULL;
-    if (ganss_find_target(mode, &ctrl, &bulk, &err) != 0) {
+    if (ganss_open_driver_find_target(mode, &ctrl, &bulk, &err) != 0) {
         fprintf(stderr, "%s\n", err ? err : "找不到通道");
         return 1;
     }
-    int fd = ganss_feature_open(ctrl.path);
+    int fd = ganss_open_driver_feature_open(ctrl.path);
     if (fd < 0) {
         fprintf(stderr, "无法打开 %s（检查 udev 权限）\n", ctrl.path);
-        ganss_device_free(&ctrl);
-        ganss_device_free(&bulk);
+        ganss_open_driver_device_free(&ctrl);
+        ganss_open_driver_device_free(&bulk);
         return 1;
     }
     uint8_t resp[64];
-    int ok = ganss_send_command(fd, 0x18, NULL, 0, resp, 3, 1000);
-    ganss_feature_close(fd);
+    int ok = ganss_open_driver_send_command(fd, 0x18, NULL, 0, resp, 3, 1000);
+    ganss_open_driver_feature_close(fd);
 
     printf("接口 %04x:%04x %s\n", ctrl.vid, ctrl.pid, ctrl.path);
     printf("-> ");
@@ -73,8 +73,8 @@ static int cmd_probe(const char *mode)
         printf("magic=%02x opcode=%02x status=%02x(?)  —— 无有效应答\n",
                resp[0], resp[1], resp[3]);
     }
-    ganss_device_free(&ctrl);
-    ganss_device_free(&bulk);
+    ganss_open_driver_device_free(&ctrl);
+    ganss_open_driver_device_free(&bulk);
     return ok == 0 ? 0 : 1;
 }
 
@@ -89,7 +89,7 @@ static void progress(const char *stage, int done, int total, void *user)
 static int cmd_upload(int argc, char **argv)
 {
     const char *image = NULL, *mode = "auto";
-    int slot = 1, delay = 0, max_frames = GANSS_MAX_FRAMES;
+    int slot = 1, delay = 0, max_frames = GANSS_OPEN_DRIVER_MAX_FRAMES;
     int stretch = 0, verify = 1, dry_run = 0;
 
     for (int i = 0; i < argc; i++) {
@@ -116,9 +116,9 @@ static int cmd_upload(int argc, char **argv)
     }
 
     char *err = NULL;
-    ganss_frame *frames = NULL;
+    ganss_open_driver_frame *frames = NULL;
     int count = 0;
-    if (ganss_load_image(image, stretch, max_frames, &frames, &count, &err) != 0) {
+    if (ganss_open_driver_load_image(image, stretch, max_frames, &frames, &count, &err) != 0) {
         fprintf(stderr, "%s\n", err ? err : "解码失败");
         return 1;
     }
@@ -129,7 +129,7 @@ static int cmd_upload(int argc, char **argv)
         if (frames[i].delay_ms > dmax)
             dmax = frames[i].delay_ms;
     }
-    size_t buflen = GANSS_HEAD + (size_t)count * GANSS_FRAME_BYTES;
+    size_t buflen = GANSS_OPEN_DRIVER_HEAD + (size_t)count * GANSS_OPEN_DRIVER_FRAME_BYTES;
 
     printf("图片：%s\n", image);
     printf("帧数：%d，延迟：%d..%d ms，缓冲区：%zu 字节\n",
@@ -137,14 +137,14 @@ static int cmd_upload(int argc, char **argv)
 
     if (dry_run) {
         printf("--dry-run：不上传。\n");
-        ganss_frames_free(frames, count);
+        ganss_open_driver_frames_free(frames, count);
         return 0;
     }
 
-    ganss_upload_result res;
-    int rc = ganss_upload_frames(frames, count, delay, mode, slot, verify,
+    ganss_open_driver_upload_result res;
+    int rc = ganss_open_driver_upload_frames(frames, count, delay, mode, slot, verify,
                                  progress, NULL, &res, &err);
-    ganss_frames_free(frames, count);
+    ganss_open_driver_frames_free(frames, count);
     if (rc != 0) {
         fprintf(stderr, "上传失败：%s\n", err ? err : "未知错误");
         return 1;

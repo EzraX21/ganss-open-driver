@@ -3,10 +3,10 @@
 
 两种用法：
 
-* ``python ganssctl.py``            进入交互式菜单
-* ``python ganssctl.py lcd-upload …`` 使用命令行子命令
+* ``python ganss-open-driver.py``            进入交互式菜单
+* ``python ganss-open-driver.py lcd-upload …`` 使用命令行子命令
 
-本模块只负责输入输出，真正的设备操作都在 :mod:`ganss.api`。
+本模块只负责输入输出，真正的设备操作都在 :mod:`ganss_open_driver.api`。
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def cmd_list(_args) -> int:
     devices = api.list_devices()
     if not devices:
         print("没有找到目标设备。")
-        print("请确认键盘已连接，或运行 `ganssctl.py udev` 查看权限规则。")
+        print("请确认键盘已连接，或运行 `ganss-open-driver.py udev` 查看权限规则。")
         return 1
 
     print("%-6s %-6s %-4s %-10s %-12s %-26s %s" % (
@@ -224,7 +224,7 @@ def cmd_lcd_upload(args) -> int:
     sample = api.official_sample()
     if sample:
         print("如需回滚，可上传官方示例：")
-        print("  ganssctl.py lcd-upload %s" % sample)
+        print("  ganss-open-driver.py lcd-upload %s" % sample)
     return 0
 
 
@@ -419,7 +419,7 @@ def run_interactive() -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="ganssctl.py",
+        prog="ganss-open-driver.py",
         description="GANSS GS3108T-PRO 屏幕工具（不刷固件）")
     ap.add_argument("-V", "--version", action="version",
                     version="%(prog)s " + __version__)

@@ -8,7 +8,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace GanssCtl.Core;
+namespace GanssOpenDriver.Core;
 
 public sealed class GanssFrame
 {

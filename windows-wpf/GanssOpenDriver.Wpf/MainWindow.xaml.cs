@@ -1,10 +1,10 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using GanssCtl.Core;
+using GanssOpenDriver.Core;
 using Microsoft.Win32;
 
-namespace GanssCtl.Wpf;
+namespace GanssOpenDriver.Wpf;
 
 public partial class MainWindow : Window
 {

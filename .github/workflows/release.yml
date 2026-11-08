@@ -50,8 +50,8 @@ jobs:
       - name: 生成源码压缩包
         run: |
           ver="${GITHUB_REF_NAME#v}"
-          git archive --format=tar.gz --prefix="ganssctl-${ver}/" \
-            -o "ganssctl-${ver}-source.tar.gz" HEAD
+          git archive --format=tar.gz --prefix="ganss-open-driver-${ver}/" \
+            -o "ganss-open-driver-${ver}-source.tar.gz" HEAD
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
@@ -59,7 +59,7 @@ jobs:
           name: rel-python
           path: |
             dist/*
-            ganssctl-*-source.tar.gz
+            ganss-open-driver-*-source.tar.gz
           if-no-files-found: error
 
   # ------------------------------------------------------------- Linux 原生版
@@ -86,21 +86,21 @@ jobs:
           stage="$(pwd)/linux-stage"
 
           make -C linux-gtk install DESTDIR="$stage" PREFIX=/usr
-          install -Dm0644 99-ganss-hid.rules \
-            "$stage/usr/lib/udev/rules.d/99-ganss-hid.rules"
+          install -Dm0644 99-ganss-open-driver.rules \
+            "$stage/usr/lib/udev/rules.d/99-ganss-open-driver.rules"
           install -Dm0644 linux-gtk/README.md \
-            "$stage/usr/share/doc/ganssctl/README.linux.md"
+            "$stage/usr/share/doc/ganss-open-driver/README.linux.md"
           install -Dm0644 README.md \
-            "$stage/usr/share/doc/ganssctl/README.md"
+            "$stage/usr/share/doc/ganss-open-driver/README.md"
 
-          tar -C "$stage" -czf "ganssctl-linux-x86_64-${ver}.tar.gz" usr
-          tar -tzf "ganssctl-linux-x86_64-${ver}.tar.gz"
+          tar -C "$stage" -czf "ganss-open-driver-linux-x86_64-${ver}.tar.gz" usr
+          tar -tzf "ganss-open-driver-linux-x86_64-${ver}.tar.gz"
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: rel-linux
-          path: ganssctl-linux-x86_64-*.tar.gz
+          path: ganss-open-driver-linux-x86_64-*.tar.gz
           if-no-files-found: error
 
   # ----------------------------------------------------------- Windows 原生版
@@ -120,7 +120,7 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: 协议层回归测试
-        run: dotnet test windows-wpf/GanssCtl.Tests/GanssCtl.Tests.csproj -c Release
+        run: dotnet test windows-wpf/GanssOpenDriver.Tests/GanssOpenDriver.Tests.csproj -c Release
 
       - name: 发布自包含单文件
         shell: pwsh
@@ -129,8 +129,8 @@ jobs:
           $common = @('-c','Release','-r',$rid,'--self-contained','true',
                       '-p:PublishSingleFile=true',
                       '-p:IncludeNativeLibrariesForSelfExtract=true')
-          dotnet publish windows-wpf/GanssCtl.Wpf @common -o publish/wpf
-          dotnet publish windows-wpf/GanssCtl.Cli @common -o publish/cli
+          dotnet publish windows-wpf/GanssOpenDriver.Wpf @common -o publish/wpf
+          dotnet publish windows-wpf/GanssOpenDriver.Cli @common -o publish/cli
 
       - name: 打包 zip
         shell: pwsh
@@ -138,17 +138,17 @@ jobs:
           $ver = $env:GITHUB_REF_NAME -replace '^v',''
           $rid = "${{ matrix.rid }}"
           New-Item -ItemType Directory -Force -Path pkg | Out-Null
-          Copy-Item publish/wpf/GanssCtl.exe  pkg/ -ErrorAction SilentlyContinue
-          Copy-Item publish/cli/ganssctl.exe  pkg/ -ErrorAction SilentlyContinue
+          Copy-Item publish/wpf/GanssOpenDriver.exe  pkg/ -ErrorAction SilentlyContinue
+          Copy-Item publish/cli/ganss-open-driver.exe  pkg/ -ErrorAction SilentlyContinue
           Copy-Item windows-wpf/README.md     pkg/README.windows.md
           Copy-Item README.md                 pkg/README.md
-          Compress-Archive -Path pkg/* -DestinationPath "ganssctl-windows-$rid-$ver.zip"
+          Compress-Archive -Path pkg/* -DestinationPath "ganss-open-driver-windows-$rid-$ver.zip"
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: rel-windows-${{ matrix.rid }}
-          path: ganssctl-windows-${{ matrix.rid }}-*.zip
+          path: ganss-open-driver-windows-${{ matrix.rid }}-*.zip
           if-no-files-found: error
 
   # ---------------------------------------------------------------- 创建发布

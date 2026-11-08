@@ -1,13 +1,13 @@
 // ProtocolTests.cs —— 协议层回归测试。
 //
-// 这些期望值是用已经真机验证过的 Python 实现（ganss/protocol.py）对同样输入
+// 这些期望值是用已经真机验证过的 Python 实现（ganss_open_driver/protocol.py）对同样输入
 // 生成的，二者输出逐字节一致。改动协议时必须同步更新这里的向量。
 
 using System.Security.Cryptography;
-using GanssCtl.Core;
+using GanssOpenDriver.Core;
 using Xunit;
 
-namespace GanssCtl.Tests;
+namespace GanssOpenDriver.Tests;
 
 public class ProtocolTests
 {

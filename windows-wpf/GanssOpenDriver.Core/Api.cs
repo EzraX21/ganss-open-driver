@@ -1,6 +1,6 @@
 // Api.cs —— 面向使用者的高层接口。
 //
-// 其它代码只需要引用 GanssCtl.Core，然后调用：
+// 其它代码只需要引用 GanssOpenDriver.Core，然后调用：
 //
 //     Api.ListDevices()
 //     Api.FindTarget("auto", out var ctrl, out var bulk)
@@ -9,7 +9,7 @@
 //
 // 这一层不包含任何界面代码。界面（WPF）与命令行都建立在它之上。
 
-namespace GanssCtl.Core;
+namespace GanssOpenDriver.Core;
 
 public sealed class DeviceNotFoundException : Exception
 {

@@ -3,7 +3,7 @@
 // 对应文档 docs/protocol.md 第 3、4、5、6 节。这个文件不引用任何 Windows API，
 // 可以在任何平台上单元测试。
 
-namespace GanssCtl.Core;
+namespace GanssOpenDriver.Core;
 
 public static class Protocol
 {

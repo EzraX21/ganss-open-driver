@@ -1,15 +1,15 @@
 // Program.cs —— 命令行前端。
 //
 // 用法：
-//   ganssctl list
-//   ganssctl probe [--mode auto|usb|2.4g]
-//   ganssctl upload <图片> [--mode M] [--slot N] [--delay MS]
+//   ganss-open-driver list
+//   ganss-open-driver probe [--mode auto|usb|2.4g]
+//   ganss-open-driver upload <图片> [--mode M] [--slot N] [--delay MS]
 //                      [--max-frames N] [--stretch] [--no-verify] [--dry-run]
 
 using System.Globalization;
-using GanssCtl.Core;
+using GanssOpenDriver.Core;
 
-namespace GanssCtl.Cli;
+namespace GanssOpenDriver.Cli;
 
 internal static class Program
 {
@@ -17,7 +17,7 @@ internal static class Program
     {
         if (args.Length < 1)
         {
-            Console.Error.WriteLine("用法：ganssctl {list|probe|upload} ...");
+            Console.Error.WriteLine("用法：ganss-open-driver {list|probe|upload} ...");
             return 2;
         }
         return args[0] switch

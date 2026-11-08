@@ -60,7 +60,7 @@ class Dll:
 ctypes.WinDLL = lambda name, use_last_error=False: Dll(name)
 ctypes.get_last_error = lambda: 0
 
-import ganss.windows_hid as wh  # noqa: E402
+import ganss_open_driver.windows_hid as wh  # noqa: E402
 
 kernel32, hid, setupapi = wh.kernel32, wh.hid, wh.setupapi
 FAILS = []

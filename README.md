@@ -1,4 +1,4 @@
-# ganssctl
+# ganss-open-driver
 
 在 **Linux** 和 **Windows** 上给 GANSS GS3108T-PRO 键盘的 240×135 TFT 屏幕换图，
 **不刷固件、不使用 Wine、不修改官方 Windows 程序**，只调用固件里已有的 HID 接口。
@@ -21,14 +21,14 @@
 
 | 实现 | 语言 / 界面 | 入口 | 说明 |
 | --- | --- | --- | --- |
-| **Python 版** | Python 3 标准库，命令行 + 中文交互菜单 | `ganssctl.py` | 参考实现，Linux 真机验证最完整 |
-| **Linux 原生版** | C + GTK4 + libadwaita，原生图形界面 | `linux-gtk/` | 不依赖 Python；另有 `ganssctl-cli` |
-| **Windows 原生版** | C# + WPF（.NET 8），原生图形界面 | `windows-wpf/` | 不依赖 Python；另有 `ganssctl` 命令行 |
+| **Python 版** | Python 3 标准库，命令行 + 中文交互菜单 | `ganss-open-driver.py` | 参考实现，Linux 真机验证最完整 |
+| **Linux 原生版** | C + GTK4 + libadwaita，原生图形界面 | `linux-gtk/` | 不依赖 Python；另有 `ganss-open-driver-cli` |
+| **Windows 原生版** | C# + WPF（.NET 8），原生图形界面 | `windows-wpf/` | 不依赖 Python；另有 `ganss-open-driver` 命令行 |
 
 后两套是“一个文件提供接口、一个文件做交互界面”的标准分层：
 
-- 提供接口：`linux-gtk/src/ganss.h`（C 库）、`windows-wpf/GanssCtl.Core`（C# 类库）。
-- 做交互界面：`linux-gtk/src/main.c`（GTK 窗口）、`windows-wpf/GanssCtl.Wpf`（WPF 窗口）。
+- 提供接口：`linux-gtk/src/ganss_open_driver.h`（C 库）、`windows-wpf/GanssOpenDriver.Core`（C# 类库）。
+- 做交互界面：`linux-gtk/src/main.c`（GTK 窗口）、`windows-wpf/GanssOpenDriver.Wpf`（WPF 窗口）。
 
 各自的编译与使用见 [`linux-gtk/README.md`](linux-gtk/README.md) 与
 [`windows-wpf/README.md`](windows-wpf/README.md)。本文档其余部分描述 Python 版。
@@ -144,21 +144,21 @@ Feature 0x02                                     结束
 ### 1. 获取代码
 
 ```bash
-git clone <本仓库地址> ganssctl
-cd ganssctl
+git clone <本仓库地址> ganss-open-driver
+cd ganss-open-driver
 ```
 
-也可以直接复制目录，工具没有安装步骤，`python3 ganssctl.py` 即可运行。
+也可以直接复制目录，工具没有安装步骤，`python3 ganss-open-driver.py` 即可运行。
 
 ### 2. 安装 udev 规则（仅 Linux）
 
 ```bash
-sudo install -m 0644 99-ganss-hid.rules /etc/udev/rules.d/
+sudo install -m 0644 99-ganss-open-driver.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-重新插拔键盘 / 接收器后，`python3 ganssctl.py list` 应显示：
+重新插拔键盘 / 接收器后，`python3 ganss-open-driver.py list` 应显示：
 
 ```
 0660 uid=0 gid=<wheel 组的 GID> 可读=True 可写=True
@@ -180,10 +180,10 @@ SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8801", MODE="06
 
 ```bash
 python3 -m pip install --user .
-ganssctl --help
+ganss-open-driver --help
 ```
 
-安装后可以直接使用 `ganssctl` 代替 `python3 ganssctl.py`。
+安装后可以直接使用 `ganss-open-driver` 代替 `python3 ganss-open-driver.py`。
 
 ---
 
@@ -192,7 +192,7 @@ ganssctl --help
 ### 交互式界面（推荐）
 
 ```bash
-python3 ganssctl.py
+python3 ganss-open-driver.py
 ```
 
 ```
@@ -218,22 +218,22 @@ python3 ganssctl.py
 
 ```bash
 # 查看设备
-python3 ganssctl.py list
+python3 ganss-open-driver.py list
 
 # 上传一张图（自动识别有线 / 2.4G）
-python3 ganssctl.py lcd-upload my_image.png
+python3 ganss-open-driver.py lcd-upload my_image.png
 
 # 上传 GIF，保留 GIF 自带的逐帧延迟
-python3 ganssctl.py lcd-upload animation.gif
+python3 ganss-open-driver.py lcd-upload animation.gif
 
 # 强制使用有线模式
-python3 ganssctl.py lcd-upload animation.gif --mode usb
+python3 ganss-open-driver.py lcd-upload animation.gif --mode usb
 
 # 强制使用 2.4G 模式
-python3 ganssctl.py lcd-upload animation.gif --mode 2.4g
+python3 ganss-open-driver.py lcd-upload animation.gif --mode 2.4g
 
 # 只生成数据、不上传（调试）
-python3 ganssctl.py lcd-upload animation.gif --dry-run --save out.bin
+python3 ganss-open-driver.py lcd-upload animation.gif --dry-run --save out.bin
 ```
 
 ---
@@ -242,10 +242,10 @@ python3 ganssctl.py lcd-upload animation.gif --dry-run --save out.bin
 
 ### `tui`
 
-显式进入交互式菜单，等价于不带任何参数运行 `python3 ganssctl.py`。
+显式进入交互式菜单，等价于不带任何参数运行 `python3 ganss-open-driver.py`。
 
 ```bash
-python3 ganssctl.py tui
+python3 ganss-open-driver.py tui
 ```
 
 ### `list`
@@ -253,7 +253,7 @@ python3 ganssctl.py tui
 列出已知设备的 HID 接口、usage、报告长度和节点权限。
 
 ```bash
-python3 ganssctl.py list
+python3 ganss-open-driver.py list
 ```
 
 ### `probe`
@@ -261,8 +261,8 @@ python3 ganssctl.py list
 向厂商自定义接口发送只读命令 `04 18`，找出真正有应答的控制通道。
 
 ```bash
-python3 ganssctl.py probe
-python3 ganssctl.py probe --iface 3
+python3 ganss-open-driver.py probe
+python3 ganss-open-driver.py probe --iface 3
 ```
 
 ### `raw`
@@ -270,9 +270,9 @@ python3 ganssctl.py probe --iface 3
 发送任意 `0x04` 命令并读取响应，用于协议调试。
 
 ```bash
-python3 ganssctl.py raw 0x18 --path /dev/hidraw10
-python3 ganssctl.py raw 0x72 "01 00 00 00 00 00 10 00" --path /dev/hidraw10
-python3 ganssctl.py raw 0x18 --no-read --path /dev/hidraw10
+python3 ganss-open-driver.py raw 0x18 --path /dev/hidraw10
+python3 ganss-open-driver.py raw 0x72 "01 00 00 00 00 00 10 00" --path /dev/hidraw10
+python3 ganss-open-driver.py raw 0x18 --no-read --path /dev/hidraw10
 ```
 
 > 同一个接口号可能对应多个 HID 设备（例如 `if=3` 同时出现在 2.4G 和有线
@@ -284,13 +284,13 @@ python3 ganssctl.py raw 0x18 --no-read --path /dev/hidraw10
 执行官方工具的握手序列：`0x18 → 0x13 → 0x02 → 0xF0`。
 
 ```bash
-python3 ganssctl.py init
+python3 ganss-open-driver.py init
 ```
 
 ### `lcd-upload`
 
 ```text
-usage: ganssctl.py lcd-upload [-h] [--mode {auto,usb,2.4g}] [--slot SLOT]
+usage: ganss-open-driver.py lcd-upload [-h] [--mode {auto,usb,2.4g}] [--slot SLOT]
                               [--delay DELAY] [--max-frames MAX_FRAMES]
                               [--stretch] [--no-verify] [--dry-run]
                               [--save FILE]
@@ -314,7 +314,7 @@ usage: ganssctl.py lcd-upload [-h] [--mode {auto,usb,2.4g}] [--slot SLOT]
 打印 udev 规则，便于 `sudo tee` 安装。
 
 ```bash
-python3 ganssctl.py udev | sudo tee /etc/udev/rules.d/99-ganss-hid.rules
+python3 ganss-open-driver.py udev | sudo tee /etc/udev/rules.d/99-ganss-open-driver.rules
 ```
 
 ---
@@ -334,10 +334,10 @@ python3 ganssctl.py udev | sudo tee /etc/udev/rules.d/99-ganss-hid.rules
 
 ## Python API
 
-`ganss/api.py` 是与界面无关的高层接口，可以直接在其它程序里调用：
+`ganss_open_driver/api.py` 是与界面无关的高层接口，可以直接在其它程序里调用：
 
 ```python
-from ganss import api
+from ganss_open_driver import api
 
 # 1. 列出设备
 for dev in api.list_devices():
@@ -383,18 +383,20 @@ print(ok, response.hex())
 
 ```
 .
-├── ganssctl.py               # Python 版入口（薄封装）
+├── ganss-open-driver.py               # Python 版入口（薄封装）
 ├── pyproject.toml            # 可选的 pip 安装配置
-├── 99-ganss-hid.rules        # Linux udev 规则
+├── 99-ganss-open-driver.rules        # Linux udev 规则
 ├── README.md
 ├── .gitignore
+├── .github/
+│   └── workflows/            # CI（每次提交编译测试）+ Release（打 tag 自动打包）
 ├── docs/
 │   └── protocol.md           # 三套实现共同的协议事实来源
 ├── samples/
 │   └── README.md             # 官方示例 GIF 的放置说明
 ├── tests/
 │   └── test_windows_backend.py   # 用假 DLL 检查 Windows 后端结构
-├── ganss/                    # Python 版
+├── ganss_open_driver/                    # Python 版
 │   ├── __init__.py           # 版本号
 │   ├── protocol.py           # 屏幕协议、帧缓冲、数据包（平台无关）
 │   ├── images.py             # 纯 Python GIF/PNG 解码与缩放
@@ -404,19 +406,20 @@ print(ok, response.hex())
 │   ├── api.py                # 高层接口（给其它程序调用）
 │   └── ui.py                 # 命令行 + 交互式界面
 ├── linux-gtk/                # Linux 原生版（C + GTK4）
-│   ├── src/ganss.h           # 公共接口（libganss）
+│   ├── src/ganss_open_driver.h           # 公共接口（libganss_open_driver）
+│   ├── src/ganss_open_driver_internal.h  # 内部共享声明
 │   ├── src/protocol.c        # 协议（平台无关）
 │   ├── src/hid.c             # Linux HID 后端
 │   ├── src/image.c           # gdk-pixbuf 解码
 │   ├── src/upload.c          # 通道选择与上传
-│   ├── src/cli.c             # 命令行 ganssctl-cli
+│   ├── src/cli.c             # 命令行 ganss-open-driver-cli
 │   ├── src/main.c            # GTK4 图形界面
 │   └── Makefile
 └── windows-wpf/              # Windows 原生版（C# + WPF）
-    ├── GanssCtl.Core/        # 核心库（提供接口）
-    ├── GanssCtl.Wpf/         # WPF 图形界面
-    ├── GanssCtl.Cli/         # 命令行 ganssctl
-    └── GanssCtl.Tests/       # 协议层回归测试
+    ├── GanssOpenDriver.Core/        # 核心库（提供接口）
+    ├── GanssOpenDriver.Wpf/         # WPF 图形界面
+    ├── GanssOpenDriver.Cli/         # 命令行 ganss-open-driver
+    └── GanssOpenDriver.Tests/       # 协议层回归测试
 ```
 
 分层原则：
@@ -491,7 +494,7 @@ report ID 字节；工具内部统一换算成“不含 report ID”的长度再
   ```bash
   mkdir -p samples
   cp /path/to/DeviceDriver/gif/GS3108T-PRO/0.gif samples/official.gif
-  python3 ganssctl.py lcd-upload samples/official.gif
+  python3 ganss-open-driver.py lcd-upload samples/official.gif
   ```
 
 - **不要在固件升级过程中断电**。本工具不包含固件升级功能；如果将来使用官方
@@ -545,7 +548,7 @@ sudo udevadm trigger
 
 - 关闭可能占用 HID 的软件（官方配置工具、键盘宏软件等）；
 - 确认没有以兼容模式运行；
-- 如果仍失败，用 `python ganssctl.py list` 查看是否枚举到了设备。
+- 如果仍失败，用 `python ganss-open-driver.py list` 查看是否枚举到了设备。
 
 ---
 
@@ -589,19 +592,19 @@ report ID 处理和 Feature 缓冲区长度；但这不能替代真机验证。
 
 ```bash
 # 语法检查
-python3 -m compileall -q ganss ganssctl.py
+python3 -m compileall -q ganss ganss-open-driver.py
 
 # Windows 后端结构冒烟测试（不需要 Windows）
 python3 tests/test_windows_backend.py
 
 # 列出设备
-python3 ganssctl.py list
+python3 ganss-open-driver.py list
 
 # 只读探测
-python3 ganssctl.py probe
+python3 ganss-open-driver.py probe
 
 # 生成缓冲区但不连接设备
-python3 ganssctl.py lcd-upload samples/official.gif --dry-run --save /tmp/out.bin
+python3 ganss-open-driver.py lcd-upload samples/official.gif --dry-run --save /tmp/out.bin
 ```
 
 原生实现：
@@ -612,8 +615,8 @@ cd linux-gtk && make
 
 # Windows（C# + WPF）——在 Windows 上运行；Linux 上可交叉编译做语法检查
 cd windows-wpf
-dotnet build GanssCtl.sln      # 需要 .NET SDK 8+
-dotnet test  GanssCtl.Tests    # 协议层回归测试（纯 net8.0，任何平台可跑）
+dotnet build GanssOpenDriver.sln      # 需要 .NET SDK 8+
+dotnet test  GanssOpenDriver.Tests    # 协议层回归测试（纯 net8.0，任何平台可跑）
 ```
 
 ### 持续集成与自动打包
@@ -629,7 +632,7 @@ dotnet test  GanssCtl.Tests    # 协议层回归测试（纯 net8.0，任何平�
 
 ```bash
 # 1. 先把版本号改好（tag 必须与 pyproject.toml 的 version 一致）
-#    编辑 pyproject.toml 与 ganss/__init__.py 的版本号
+#    编辑 pyproject.toml 与 ganss_open_driver/__init__.py 的版本号
 
 # 2. 打 tag 并推送，剩下交给 CI
 git tag v2.0.0
@@ -640,11 +643,11 @@ git push origin v2.0.0
 
 | 产物 | 内容 |
 | --- | --- |
-| `ganssctl-<版本>-source.tar.gz` | 完整源码（`git archive`） |
-| `ganssctl-<版本>.tar.gz` / `*.whl` | Python 包（sdist + wheel） |
-| `ganssctl-linux-x86_64-<版本>.tar.gz` | Linux 预编译二进制（含 `.desktop` 与 udev 规则，解到 `/` 即可） |
-| `ganssctl-windows-win-x64-<版本>.zip` | Windows 自包含单文件（GUI + CLI，无需装 .NET） |
-| `ganssctl-windows-win-arm64-<版本>.zip` | 同上，ARM64 |
+| `ganss-open-driver-<版本>-source.tar.gz` | 完整源码（`git archive`） |
+| `ganss-open-driver-<版本>.tar.gz` / `*.whl` | Python 包（sdist + wheel） |
+| `ganss-open-driver-linux-x86_64-<版本>.tar.gz` | Linux 预编译二进制（含 `.desktop` 与 udev 规则，解到 `/` 即可） |
+| `ganss-open-driver-windows-win-x64-<版本>.zip` | Windows 自包含单文件（GUI + CLI，无需装 .NET） |
+| `ganss-open-driver-windows-win-arm64-<版本>.zip` | 同上，ARM64 |
 
 > Linux 预编译包在 Ubuntu 24.04 上构建（glibc 2.39 / GTK 4.14）。其它发行版请用源码自行编译，
 > 见 [`linux-gtk/README.md`](linux-gtk/README.md)。
@@ -660,13 +663,13 @@ make -C linux-gtk clean all
 make -C linux-gtk install DESTDIR=/tmp/stage PREFIX=/usr
 
 # Windows：自包含单文件
-dotnet publish windows-wpf/GanssCtl.Wpf -c Release -r win-x64 \
+dotnet publish windows-wpf/GanssOpenDriver.Wpf -c Release -r win-x64 \
     --self-contained true -p:PublishSingleFile=true
 ```
 
 ### 添加新平台
 
-实现 `ganss/hid.py` 中的三个函数即可：
+实现 `ganss_open_driver/hid.py` 中的三个函数即可：
 
 ```python
 def enumerate_devices() -> list[DeviceInfo]: ...
@@ -680,10 +683,10 @@ def open_raw(path: str, input_len: int = 0) -> RawChannel: ...
 
 ```bash
 # 查看原始收发（用 list 里看到的实际节点）
-python3 ganssctl.py raw 0x18 --path /dev/hidraw10
+python3 ganss-open-driver.py raw 0x18 --path /dev/hidraw10
 
 # 有线模式手动上传参数
-python3 ganssctl.py raw 0x72 "01 00 00 00 00 00 10 00" --path /dev/hidraw10
+python3 ganss-open-driver.py raw 0x72 "01 00 00 00 00 00 10 00" --path /dev/hidraw10
 ```
 
 ---

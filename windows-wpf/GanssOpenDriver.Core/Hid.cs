@@ -10,7 +10,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace GanssCtl.Core;
+namespace GanssOpenDriver.Core;
 
 public class HidException : Exception
 {

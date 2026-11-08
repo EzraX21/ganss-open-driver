@@ -3,13 +3,13 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ganssctl"
+name = "ganss-open-driver"
 version = "2.0.0"
 description = "GANSS GS3108T-PRO TFT screen uploader for Linux and Windows (no firmware flashing)"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Unspecified" }
-keywords = ["ganss", "gs3108t-pro", "hid", "hidraw", "tft", "keyboard"]
+keywords = ["ganss", "ganss-open-driver", "gs3108t-pro", "hid", "hidraw", "tft", "keyboard"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: POSIX :: Linux",
@@ -20,7 +20,7 @@ classifiers = [
 dependencies = []
 
 [project.scripts]
-ganssctl = "ganss.ui:main"
+ganss-open-driver = "ganss_open_driver.ui:main"
 
 [tool.setuptools]
-packages = ["ganss"]
+packages = ["ganss_open_driver"]

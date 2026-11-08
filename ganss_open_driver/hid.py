@@ -4,8 +4,8 @@
 上层只依赖 :class:`DeviceInfo`、:class:`FeatureChannel`、:class:`RawChannel`，
 具体实现由平台后端提供：
 
-* Linux：``ganss.linux_hidraw``（sysfs + /dev/hidraw + ioctl）
-* Windows：``ganss.windows_hid``（SetupAPI + hid.dll）
+* Linux：``ganss_open_driver.linux_hidraw``（sysfs + /dev/hidraw + ioctl）
+* Windows：``ganss_open_driver.windows_hid``（SetupAPI + hid.dll）
 
 两个后端的约定完全一致：
 

@@ -1,4 +1,4 @@
-<Window x:Class="GanssCtl.Wpf.MainWindow"
+<Window x:Class="GanssOpenDriver.Wpf.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="GANSS GS3108T-PRO 屏幕工具"

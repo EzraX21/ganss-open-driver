@@ -2,13 +2,13 @@
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssCtl.Core", "GanssCtl.Core\GanssCtl.Core.csproj", "{A1B2C3D4-0001-4000-8000-000000000001}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssOpenDriver.Core", "GanssOpenDriver.Core\GanssOpenDriver.Core.csproj", "{A1B2C3D4-0001-4000-8000-000000000001}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssCtl.Wpf", "GanssCtl.Wpf\GanssCtl.Wpf.csproj", "{A1B2C3D4-0002-4000-8000-000000000002}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssOpenDriver.Wpf", "GanssOpenDriver.Wpf\GanssOpenDriver.Wpf.csproj", "{A1B2C3D4-0002-4000-8000-000000000002}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssCtl.Cli", "GanssCtl.Cli\GanssCtl.Cli.csproj", "{A1B2C3D4-0003-4000-8000-000000000003}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssOpenDriver.Cli", "GanssOpenDriver.Cli\GanssOpenDriver.Cli.csproj", "{A1B2C3D4-0003-4000-8000-000000000003}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssCtl.Tests", "GanssCtl.Tests\GanssCtl.Tests.csproj", "{051C7B46-7C64-4AA7-952E-8118C8D5B2C3}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GanssOpenDriver.Tests", "GanssOpenDriver.Tests\GanssOpenDriver.Tests.csproj", "{051C7B46-7C64-4AA7-952E-8118C8D5B2C3}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution

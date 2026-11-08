@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace GanssCtl.Wpf;
+namespace GanssOpenDriver.Wpf;
 
 public partial class App : Application
 {

@@ -6,8 +6,8 @@
  * hidraw 的语义：缓冲区第一个字节始终是 report ID；本设备所有报告都没有
  * 编号，因此这个字节固定为 0。
  */
-#include "ganss.h"
-#include "ganss_internal.h"
+#include "ganss_open_driver.h"
+#include "ganss_open_driver_internal.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -153,14 +153,14 @@ static int known_vid(uint16_t vid, uint16_t pid)
            (vid == 0x0C45 && pid == 0x8801);
 }
 
-int ganss_list_devices(ganss_device_list *out, int only_known, char **err)
+int ganss_open_driver_list_devices(ganss_open_driver_device_list *out, int only_known, char **err)
 {
     out->items = NULL;
     out->count = 0;
 
     glob_t g;
     if (glob("/sys/class/hidraw/hidraw*", 0, NULL, &g) != 0) {
-        ganss_set_error(err, "没有找到任何 hidraw 设备");
+        ganss_open_driver_set_error(err, "没有找到任何 hidraw 设备");
         return -1;
     }
 
@@ -169,20 +169,20 @@ int ganss_list_devices(ganss_device_list *out, int only_known, char **err)
     char **names = malloc(n * sizeof(char *));
     if (!names) {
         globfree(&g);
-        ganss_set_error(err, "内存不足");
+        ganss_open_driver_set_error(err, "内存不足");
         return -1;
     }
     for (size_t i = 0; i < n; i++)
         names[i] = strdup(strrchr(g.gl_pathv[i], '/') + 1);
     qsort(names, n, sizeof(char *), natural_cmp);
 
-    ganss_device *arr = calloc(n, sizeof(ganss_device));
+    ganss_open_driver_device *arr = calloc(n, sizeof(ganss_open_driver_device));
     if (!arr) {
         for (size_t i = 0; i < n; i++)
             free(names[i]);
         free(names);
         globfree(&g);
-        ganss_set_error(err, "内存不足");
+        ganss_open_driver_set_error(err, "内存不足");
         return -1;
     }
 
@@ -194,7 +194,7 @@ int ganss_list_devices(ganss_device_list *out, int only_known, char **err)
         char path[520];
         snprintf(path, sizeof(path), "/dev/%s", names[i]);
 
-        ganss_device d;
+        ganss_open_driver_device d;
         memset(&d, 0, sizeof(d));
         d.path = strdup(path);
         d.interface = -1;
@@ -253,7 +253,7 @@ int ganss_list_devices(ganss_device_list *out, int only_known, char **err)
 
     if (count == 0) {
         free(arr);
-        ganss_set_error(err, "没有找到 GS3108T-PRO / 2.4G 接收器");
+        ganss_open_driver_set_error(err, "没有找到 GS3108T-PRO / 2.4G 接收器");
         return -1;
     }
     out->items = arr;
@@ -261,18 +261,18 @@ int ganss_list_devices(ganss_device_list *out, int only_known, char **err)
     return 0;
 }
 
-void ganss_device_list_free(ganss_device_list *list)
+void ganss_open_driver_device_list_free(ganss_open_driver_device_list *list)
 {
     if (!list || !list->items)
         return;
     for (size_t i = 0; i < list->count; i++)
-        ganss_device_free(&list->items[i]);
+        ganss_open_driver_device_free(&list->items[i]);
     free(list->items);
     list->items = NULL;
     list->count = 0;
 }
 
-void ganss_device_free(ganss_device *dev)
+void ganss_open_driver_device_free(ganss_open_driver_device *dev)
 {
     if (!dev)
         return;
@@ -282,7 +282,7 @@ void ganss_device_free(ganss_device *dev)
     dev->product = NULL;
 }
 
-const char *ganss_device_name(const ganss_device *dev)
+const char *ganss_open_driver_device_name(const ganss_open_driver_device *dev)
 {
     if (dev->vid == 0x05AC && dev->pid == 0x024F)
         return "GS3108T-PRO";
@@ -295,7 +295,7 @@ const char *ganss_device_name(const ganss_device *dev)
     return dev->product ? dev->product : "";
 }
 
-void ganss_device_label(const ganss_device *dev, char *buf, size_t buflen)
+void ganss_open_driver_device_label(const ganss_open_driver_device *dev, char *buf, size_t buflen)
 {
     snprintf(buf, buflen, "%04x:%04x if=%d usage=%04x:%04x I%d/O%d/F%d",
              dev->vid, dev->pid, dev->interface, dev->usage_page, dev->usage,
@@ -304,12 +304,12 @@ void ganss_device_label(const ganss_device *dev, char *buf, size_t buflen)
 
 /* ------------------------------------------------------------ 通道 */
 
-int ganss_feature_open(const char *path)
+int ganss_open_driver_feature_open(const char *path)
 {
     return open(path, O_RDWR | O_CLOEXEC);
 }
 
-int ganss_feature_send(int fd, const uint8_t payload[64])
+int ganss_open_driver_feature_send(int fd, const uint8_t payload[64])
 {
     uint8_t buf[65];
     buf[0] = 0;
@@ -319,7 +319,7 @@ int ganss_feature_send(int fd, const uint8_t payload[64])
     return 0;
 }
 
-int ganss_feature_get(int fd, uint8_t out[64], int timeout_ms)
+int ganss_open_driver_feature_get(int fd, uint8_t out[64], int timeout_ms)
 {
     (void)timeout_ms;
     uint8_t buf[65];
@@ -330,18 +330,18 @@ int ganss_feature_get(int fd, uint8_t out[64], int timeout_ms)
     return 0;
 }
 
-void ganss_feature_close(int fd)
+void ganss_open_driver_feature_close(int fd)
 {
     if (fd >= 0)
         close(fd);
 }
 
-int ganss_raw_open(const char *path)
+int ganss_open_driver_raw_open(const char *path)
 {
     return open(path, O_RDWR | O_CLOEXEC);
 }
 
-int ganss_raw_write(int fd, const uint8_t *data, size_t len)
+int ganss_open_driver_raw_write(int fd, const uint8_t *data, size_t len)
 {
     uint8_t *buf = malloc(len + 1);
     if (!buf)
@@ -363,7 +363,7 @@ int ganss_raw_write(int fd, const uint8_t *data, size_t len)
     return 0;
 }
 
-int ganss_raw_read(int fd, uint8_t *out, size_t len, int timeout_ms)
+int ganss_open_driver_raw_read(int fd, uint8_t *out, size_t len, int timeout_ms)
 {
     struct pollfd pfd;
     pfd.fd = fd;
@@ -377,7 +377,7 @@ int ganss_raw_read(int fd, uint8_t *out, size_t len, int timeout_ms)
     return (int)n;
 }
 
-void ganss_raw_close(int fd)
+void ganss_open_driver_raw_close(int fd)
 {
     if (fd >= 0)
         close(fd);
@@ -391,23 +391,23 @@ static void msleep(int ms)
     nanosleep(&ts, NULL);
 }
 
-int ganss_send_command(int fd, uint8_t opcode,
+int ganss_open_driver_send_command(int fd, uint8_t opcode,
                        const uint8_t *params, size_t params_len,
                        uint8_t resp[64], int retries, int timeout_ms)
 {
     uint8_t payload[64];
-    ganss_make_payload(payload, opcode, params, params_len);
+    ganss_open_driver_make_payload(payload, opcode, params, params_len);
 
     if (retries < 1)
         retries = 1;
     for (int attempt = 0; attempt < retries; attempt++) {
-        if (ganss_feature_send(fd, payload) == 0) {
+        if (ganss_open_driver_feature_send(fd, payload) == 0) {
             msleep(20);
             uint8_t r[64];
-            if (ganss_feature_get(fd, r, timeout_ms) == 0) {
+            if (ganss_open_driver_feature_get(fd, r, timeout_ms) == 0) {
                 if (resp)
                     memcpy(resp, r, 64);
-                if (ganss_minimal_response_ok(r))
+                if (ganss_open_driver_minimal_response_ok(r))
                     return 0;
             }
         }

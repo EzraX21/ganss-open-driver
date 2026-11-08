@@ -1,9 +1,9 @@
 /* main.c —— GTK4 + libadwaita 图形界面。
  *
- * 界面与协议解耦：所有设备/图片/上传逻辑都在 libganss（ganss.h）里，
+ * 界面与协议解耦：所有设备/图片/上传逻辑都在 libganss_open_driver（ganss_open_driver.h）里，
  * 这个文件只负责“交互界面”。
  */
-#include "ganss.h"
+#include "ganss_open_driver.h"
 
 #include <adwaita.h>
 #include <limits.h>
@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define APP_ID "io.github.ganssctl.GanssCtl"
+#define APP_ID "io.github.ganss_open_driver.GanssOpenDriver"
 
 typedef struct {
     AdwApplicationWindow *win;
@@ -96,21 +96,21 @@ static void on_refresh(GtkButton *btn, gpointer user)
         gtk_list_box_remove(a->devlist, GTK_WIDGET(row));
     }
 
-    ganss_device_list list;
+    ganss_open_driver_device_list list;
     char *err = NULL;
-    if (ganss_list_devices(&list, 1, &err) != 0) {
+    if (ganss_open_driver_list_devices(&list, 1, &err) != 0) {
         log_append(a, "设备枚举失败：%s", err ? err : "无设备");
         return;
     }
     for (size_t i = 0; i < list.count; i++) {
-        ganss_device *d = &list.items[i];
+        ganss_open_driver_device *d = &list.items[i];
         GtkWidget *lbl = gtk_label_new(NULL);
         gtk_label_set_xalign(GTK_LABEL(lbl), 0.0);
         gtk_label_set_selectable(GTK_LABEL(lbl), TRUE);
         char *text = g_strdup_printf(
             "<b>%s</b>  <tt>%04x:%04x if=%d  usage=%04x:%04x  "
             "I%d/O%d/F%d</tt>\n<small><tt>%s</tt></small>",
-            ganss_device_name(d), d->vid, d->pid, d->interface,
+            ganss_open_driver_device_name(d), d->vid, d->pid, d->interface,
             d->usage_page, d->usage, d->report_in, d->report_out,
             d->report_feat, d->path);
         gtk_label_set_markup(GTK_LABEL(lbl), text);
@@ -121,7 +121,7 @@ static void on_refresh(GtkButton *btn, gpointer user)
         gtk_widget_set_margin_end(lbl, 10);
         gtk_list_box_append(a->devlist, lbl);
     }
-    ganss_device_list_free(&list);
+    ganss_open_driver_device_list_free(&list);
     log_append(a, "已刷新设备（%zu 个接口）。", list.count);
 }
 
@@ -183,22 +183,22 @@ static void on_probe(GtkButton *btn, gpointer user)
     App *a = user;
 
     const char *mode = mode_string(a);
-    ganss_device ctrl, bulk;
+    ganss_open_driver_device ctrl, bulk;
     char *err = NULL;
-    if (ganss_find_target(mode, &ctrl, &bulk, &err) != 0) {
+    if (ganss_open_driver_find_target(mode, &ctrl, &bulk, &err) != 0) {
         log_append(a, "探测失败：%s", err ? err : "找不到通道");
         return;
     }
-    int fd = ganss_feature_open(ctrl.path);
+    int fd = ganss_open_driver_feature_open(ctrl.path);
     if (fd < 0) {
         log_append(a, "无法打开 %s（检查 udev 权限）", ctrl.path);
-        ganss_device_free(&ctrl);
-        ganss_device_free(&bulk);
+        ganss_open_driver_device_free(&ctrl);
+        ganss_open_driver_device_free(&bulk);
         return;
     }
     uint8_t resp[64];
-    int ok = ganss_send_command(fd, 0x18, NULL, 0, resp, 3, 1000);
-    ganss_feature_close(fd);
+    int ok = ganss_open_driver_send_command(fd, 0x18, NULL, 0, resp, 3, 1000);
+    ganss_open_driver_feature_close(fd);
 
     char hex[3 * 16 + 1];
     for (int i = 0; i < 16; i++)
@@ -214,8 +214,8 @@ static void on_probe(GtkButton *btn, gpointer user)
         log_append(a, "  magic=%02x opcode=%02x status=%02x(?)  无有效应答",
                    resp[0], resp[1], resp[3]);
 
-    ganss_device_free(&ctrl);
-    ganss_device_free(&bulk);
+    ganss_open_driver_device_free(&ctrl);
+    ganss_open_driver_device_free(&bulk);
 }
 
 /* ------------------------------------------------------------ 上传 */
@@ -231,7 +231,7 @@ typedef struct {
     App                   *app;
     int                    rc;
     char                   err[512];
-    ganss_upload_result    result;
+    ganss_open_driver_upload_result    result;
 } DoneMsg;
 
 static gboolean progress_idle(gpointer data)
@@ -294,9 +294,9 @@ static gpointer upload_thread(gpointer data)
     m->app = a;
 
     char *err = NULL;
-    ganss_frame *frames = NULL;
+    ganss_open_driver_frame *frames = NULL;
     int count = 0;
-    if (ganss_load_image(a->imagepath, a->v_stretch, a->v_maxframes,
+    if (ganss_open_driver_load_image(a->imagepath, a->v_stretch, a->v_maxframes,
                          &frames, &count, &err) != 0) {
         m->rc = -1;
         snprintf(m->err, sizeof(m->err), "%s", err ? err : "解码失败");
@@ -304,12 +304,12 @@ static gpointer upload_thread(gpointer data)
         return NULL;
     }
 
-    m->rc = ganss_upload_frames(frames, count, a->v_delay, a->v_mode,
+    m->rc = ganss_open_driver_upload_frames(frames, count, a->v_delay, a->v_mode,
                                 a->v_slot, 1, on_progress, a, &m->result,
                                 &err);
     if (m->rc != 0)
         snprintf(m->err, sizeof(m->err), "%s", err ? err : "未知错误");
-    ganss_frames_free(frames, count);
+    ganss_open_driver_frames_free(frames, count);
 
     g_idle_add(done_idle, m);
     return NULL;

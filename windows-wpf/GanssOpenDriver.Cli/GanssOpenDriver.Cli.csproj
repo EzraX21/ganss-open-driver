@@ -8,12 +8,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <UseWPF>true</UseWPF>
-    <AssemblyName>ganssctl</AssemblyName>
-    <RootNamespace>GanssCtl.Cli</RootNamespace>
+    <AssemblyName>ganss-open-driver</AssemblyName>
+    <RootNamespace>GanssOpenDriver.Cli</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\GanssCtl.Core\GanssCtl.Core.csproj" />
+    <ProjectReference Include="..\GanssOpenDriver.Core\GanssOpenDriver.Core.csproj" />
   </ItemGroup>
 
 </Project>

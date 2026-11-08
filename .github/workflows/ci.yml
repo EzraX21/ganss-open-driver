@@ -23,7 +23,7 @@ jobs:
           python-version: "3.12"
 
       - name: 语法检查
-        run: python -m compileall -q ganss ganssctl.py tests
+        run: python -m compileall -q ganss_open_driver ganss-open-driver.py tests
 
       - name: Windows 后端结构冒烟测试
         run: python3 tests/test_windows_backend.py
@@ -62,15 +62,15 @@ jobs:
           fi
 
       - name: 冒烟测试（枚举，CI 无设备应正常返回）
-        run: ./linux-gtk/ganssctl-cli list
+        run: ./linux-gtk/ganss-open-driver-cli list
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
         with:
           name: linux-binaries
           path: |
-            linux-gtk/ganssctl-gtk
-            linux-gtk/ganssctl-cli
+            linux-gtk/ganss-open-driver-gtk
+            linux-gtk/ganss-open-driver-cli
           if-no-files-found: error
 
   windows:
@@ -84,7 +84,7 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: 编译
-        run: dotnet build windows-wpf/GanssCtl.sln -c Release
+        run: dotnet build windows-wpf/GanssOpenDriver.sln -c Release
 
       - name: 协议层回归测试
-        run: dotnet test windows-wpf/GanssCtl.Tests/GanssCtl.Tests.csproj -c Release
+        run: dotnet test windows-wpf/GanssOpenDriver.Tests/GanssOpenDriver.Tests.csproj -c Release

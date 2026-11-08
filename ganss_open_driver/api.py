@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """面向使用者的高层接口。
 
-其它程序只需要 ``from ganss import api``，然后调用：
+其它程序只需要 ``from ganss_open_driver import api``，然后调用：
 
     api.list_devices()
     api.find_screen_target("auto")
@@ -103,7 +103,7 @@ def find_screen_target(mode: str = "auto") -> tuple[str, DeviceInfo,
         "没有找到可用的屏幕上传通道。\n"
         "有线模式需要 Feature=64 字节控制接口 + Output=4096 字节批量接口；\n"
         "2.4G 模式需要 32/32 字节厂商接口。\n"
-        "可运行 `ganssctl.py list` 查看当前接口。")
+        "可运行 `ganss-open-driver.py list` 查看当前接口。")
 
 
 def pick_device(interface: int | None = None,
@@ -298,7 +298,7 @@ def _upload_stream(dev: DeviceInfo, data: bytes, slot: int,
 # --------------------------------------------------------------------------
 
 UDEV_RULE = """\
-# /etc/udev/rules.d/99-ganss-hid.rules
+# /etc/udev/rules.d/99-ganss-open-driver.rules
 # GANSS GS3108T-PRO / 2.4G 接收器 / Sonix SN8F2250 ISP
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", MODE="0660", GROUP="wheel"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="32c2", ATTRS{idProduct}=="0066", MODE="0660", GROUP="wheel"

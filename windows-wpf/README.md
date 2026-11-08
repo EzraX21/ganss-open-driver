@@ -15,14 +15,14 @@
 
 | 项目 | 作用 |
 | --- | --- |
-| `GanssCtl.Core` | **核心库**（提供接口）。不含界面，可被任何 .NET 程序引用。 |
+| `GanssOpenDriver.Core` | **核心库**（提供接口）。不含界面，可被任何 .NET 程序引用。 |
 | ├ `Protocol.cs` | 帧缓冲打包、RGB565、有线 / 2.4G 数据包（平台无关）。 |
 | ├ `Hid.cs` | Windows 原生 HID 后端（SetupAPI + hid.dll + kernel32）。 |
 | ├ `Images.cs` | 用 WPF `BitmapDecoder` 解码图片并统一成 240×135 RGB888。 |
 | └ `Api.cs` | 高层接口 `ListDevices` / `FindTarget` / `UploadImage` / `SendCommand`。 |
-| `GanssCtl.Wpf` | **图形界面**（WPF 窗口）。 |
-| `GanssCtl.Cli` | 命令行前端 `ganssctl`（脚本化 / 真机验证）。 |
-| `GanssCtl.Tests` | 协议层回归测试（纯 `net8.0`，任何平台可跑）。 |
+| `GanssOpenDriver.Wpf` | **图形界面**（WPF 窗口）。 |
+| `GanssOpenDriver.Cli` | 命令行前端 `ganss-open-driver`（脚本化 / 真机验证）。 |
+| `GanssOpenDriver.Tests` | 协议层回归测试（纯 `net8.0`，任何平台可跑）。 |
 
 ---
 
@@ -42,12 +42,12 @@
 cd windows-wpf
 
 # 图形界面
-dotnet run --project GanssCtl.Wpf
+dotnet run --project GanssOpenDriver.Wpf
 
 # 命令行
-dotnet run --project GanssCtl.Cli -- list
-dotnet run --project GanssCtl.Cli -- probe
-dotnet run --project GanssCtl.Cli -- upload 图片.gif --mode usb --slot 1
+dotnet run --project GanssOpenDriver.Cli -- list
+dotnet run --project GanssOpenDriver.Cli -- probe
+dotnet run --project GanssOpenDriver.Cli -- upload 图片.gif --mode usb --slot 1
 
 # 只编译
 dotnet build -c Release
@@ -56,7 +56,7 @@ dotnet build -c Release
 发布成独立可执行文件（不需要目标机装 .NET）：
 
 ```powershell
-dotnet publish GanssCtl.Wpf -c Release -r win-x64 --self-contained true `
+dotnet publish GanssOpenDriver.Wpf -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true
 ```
 
@@ -65,8 +65,8 @@ dotnet publish GanssCtl.Wpf -c Release -r win-x64 --self-contained true `
 WPF 官方不支持在非 Windows 上运行，但可以交叉编译验证代码能过编译：
 
 ```bash
-dotnet build GanssCtl.sln          # Directory.Build.props 已设 EnableWindowsTargeting
-dotnet test  GanssCtl.Tests        # 纯 net8.0，任何平台可跑
+dotnet build GanssOpenDriver.sln          # Directory.Build.props 已设 EnableWindowsTargeting
+dotnet test  GanssOpenDriver.Tests        # 纯 net8.0，任何平台可跑
 ```
 
 ---
@@ -76,7 +76,7 @@ dotnet test  GanssCtl.Tests        # 纯 net8.0，任何平台可跑
 ### 图形界面
 
 ```
-dotnet run --project GanssCtl.Wpf
+dotnet run --project GanssOpenDriver.Wpf
 ```
 
 刷新设备 → 选择图片 → 选择连接方式 → 设置槽位 / 延迟 / 最大帧数 → 开始上传。
@@ -84,10 +84,10 @@ dotnet run --project GanssCtl.Wpf
 ### 命令行
 
 ```powershell
-ganssctl list
-ganssctl probe --mode usb
-ganssctl upload 图片.gif --mode auto --slot 1
-ganssctl upload 图片.png --stretch --dry-run
+ganss-open-driver list
+ganss-open-driver probe --mode usb
+ganss-open-driver upload 图片.gif --mode auto --slot 1
+ganss-open-driver upload 图片.png --stretch --dry-run
 ```
 
 `upload` 选项：`--mode auto|usb|2.4g`、`--slot N`、`--delay MS`、
@@ -98,7 +98,7 @@ ganssctl upload 图片.png --stretch --dry-run
 ## 在自己的 .NET 程序里使用
 
 ```csharp
-using GanssCtl.Core;
+using GanssOpenDriver.Core;
 
 // 1. 枚举设备
 foreach (var d in Api.ListDevices())
@@ -118,7 +118,7 @@ Api.SendCommand(ch, 0x18, ReadOnlySpan<byte>.Empty, out var resp);
 Console.WriteLine(Convert.ToHexString(resp));
 ```
 
-完整接口见 `GanssCtl.Core/Api.cs` 与 `GanssCtl.Core/Hid.cs`。
+完整接口见 `GanssOpenDriver.Core/Api.cs` 与 `GanssOpenDriver.Core/Hid.cs`。
 
 ---
 
@@ -133,6 +133,6 @@ Console.WriteLine(Convert.ToHexString(resp));
 | 2.4G 模式屏幕上传 | ⚠️ 已实现，待 Windows 真机验证 |
 | 图片解码（GIF / PNG / …） | ⚠️ 用系统 `BitmapDecoder`，待真机验证 |
 
-协议本身（帧缓冲、RGB565、有线与 2.4G 数据包、校验和）已由 `GanssCtl.Tests`
+协议本身（帧缓冲、RGB565、有线与 2.4G 数据包、校验和）已由 `GanssOpenDriver.Tests`
 对照真机验证过的 Python 实现逐字节确认；剩下待验证的是 Windows 端的
 SetupAPI / hid.dll / kernel32 调用，以及 WPF 的图片解码与渲染。

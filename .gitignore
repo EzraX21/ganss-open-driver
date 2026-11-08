@@ -15,6 +15,6 @@ samples/official.gif
 *.user
 
 # Linux 原生构建产物
-linux-gtk/ganssctl-gtk
-linux-gtk/ganssctl-cli
+linux-gtk/ganss-open-driver-gtk
+linux-gtk/ganss-open-driver-cli
 build.log

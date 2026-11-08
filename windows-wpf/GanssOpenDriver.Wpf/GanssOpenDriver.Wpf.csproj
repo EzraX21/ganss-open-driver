@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- WPF 图形界面。界面与协议解耦：所有设备/图片/上传逻辑都在 GanssCtl.Core 里。 -->
+  <!-- WPF 图形界面。界面与协议解耦：所有设备/图片/上传逻辑都在 GanssOpenDriver.Core 里。 -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -8,13 +8,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <UseWPF>true</UseWPF>
-    <AssemblyName>GanssCtl</AssemblyName>
-    <RootNamespace>GanssCtl.Wpf</RootNamespace>
+    <AssemblyName>GanssOpenDriver</AssemblyName>
+    <RootNamespace>GanssOpenDriver.Wpf</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\GanssCtl.Core\GanssCtl.Core.csproj" />
+    <ProjectReference Include="..\GanssOpenDriver.Core\GanssOpenDriver.Core.csproj" />
   </ItemGroup>
 
 </Project>

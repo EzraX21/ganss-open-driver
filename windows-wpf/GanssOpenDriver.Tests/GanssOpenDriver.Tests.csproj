@@ -11,7 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\GanssCtl.Core\Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="..\GanssOpenDriver.Core\Protocol.cs" Link="Protocol.cs" />
   </ItemGroup>
 
   <ItemGroup>

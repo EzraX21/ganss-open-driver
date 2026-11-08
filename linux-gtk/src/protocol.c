@@ -2,7 +2,7 @@
  *
  * 对应文档 docs/protocol.md 第 3、4、5、6 节。
  */
-#include "ganss.h"
+#include "ganss_open_driver.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -13,7 +13,7 @@
 
 static char g_errbuf[512];
 
-void ganss_set_error(char **err, const char *fmt, ...)
+void ganss_open_driver_set_error(char **err, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -23,7 +23,7 @@ void ganss_set_error(char **err, const char *fmt, ...)
         *err = g_errbuf;
 }
 
-void ganss_free_error(char **err)
+void ganss_open_driver_free_error(char **err)
 {
     if (err)
         *err = NULL; /* 静态缓冲区，无需释放 */
@@ -33,7 +33,7 @@ void ganss_free_error(char **err)
 
 #define MAGIC 0x04
 
-void ganss_make_payload(uint8_t out[64], uint8_t opcode,
+void ganss_open_driver_make_payload(uint8_t out[64], uint8_t opcode,
                         const uint8_t *params, size_t params_len)
 {
     memset(out, 0, 64);
@@ -46,14 +46,14 @@ void ganss_make_payload(uint8_t out[64], uint8_t opcode,
     }
 }
 
-int ganss_minimal_response_ok(const uint8_t resp[64])
+int ganss_open_driver_minimal_response_ok(const uint8_t resp[64])
 {
     return resp[0] == MAGIC && resp[3] == 0x01;
 }
 
 /* ---------------------------------------------------------------- 协议 */
 
-void ganss_rgb_to_565(const uint8_t *rgb, size_t npixels, uint8_t *out)
+void ganss_open_driver_rgb_to_565(const uint8_t *rgb, size_t npixels, uint8_t *out)
 {
     size_t i, j = 0;
     for (i = 0; i < npixels; i++) {
@@ -78,21 +78,21 @@ static int delay_to_byte(int delay_ms)
     return v;
 }
 
-int ganss_build_buffer(const uint8_t *const *frames, const int *delays,
+int ganss_open_driver_build_buffer(const uint8_t *const *frames, const int *delays,
                        int nframes, uint8_t **out, size_t *out_len,
                        char **err)
 {
     if (nframes < 1) {
-        ganss_set_error(err, "没有可上传的帧");
+        ganss_open_driver_set_error(err, "没有可上传的帧");
         return -1;
     }
-    if (nframes > GANSS_MAX_FRAMES)
-        nframes = GANSS_MAX_FRAMES;
+    if (nframes > GANSS_OPEN_DRIVER_MAX_FRAMES)
+        nframes = GANSS_OPEN_DRIVER_MAX_FRAMES;
 
-    size_t total = GANSS_HEAD + (size_t)nframes * GANSS_FRAME_BYTES;
+    size_t total = GANSS_OPEN_DRIVER_HEAD + (size_t)nframes * GANSS_OPEN_DRIVER_FRAME_BYTES;
     uint8_t *buf = malloc(total);
     if (!buf) {
-        ganss_set_error(err, "内存不足");
+        ganss_open_driver_set_error(err, "内存不足");
         return -1;
     }
     memset(buf, 0xFF, total);
@@ -100,16 +100,16 @@ int ganss_build_buffer(const uint8_t *const *frames, const int *delays,
     for (int i = 0; i < nframes; i++)
         buf[1 + i] = (uint8_t)delay_to_byte(delays ? delays[i] : 100);
 
-    uint8_t *dst = buf + GANSS_HEAD;
+    uint8_t *dst = buf + GANSS_OPEN_DRIVER_HEAD;
     for (int i = 0; i < nframes; i++) {
         if (!frames[i]) {
             free(buf);
-            ganss_set_error(err, "第 %d 帧为空", i + 1);
+            ganss_open_driver_set_error(err, "第 %d 帧为空", i + 1);
             return -1;
         }
-        ganss_rgb_to_565(frames[i], (size_t)GANSS_SCREEN_W * GANSS_SCREEN_H,
+        ganss_open_driver_rgb_to_565(frames[i], (size_t)GANSS_OPEN_DRIVER_SCREEN_W * GANSS_OPEN_DRIVER_SCREEN_H,
                          dst);
-        dst += GANSS_FRAME_BYTES;
+        dst += GANSS_OPEN_DRIVER_FRAME_BYTES;
     }
 
     *out = buf;
@@ -119,12 +119,12 @@ int ganss_build_buffer(const uint8_t *const *frames, const int *delays,
 
 /* ------------------------------- 有线模式 ------------------------------ */
 
-int ganss_usb_block_count(size_t data_len)
+int ganss_open_driver_usb_block_count(size_t data_len)
 {
-    return (int)((data_len + GANSS_USB_CHUNK - 1) / GANSS_USB_CHUNK);
+    return (int)((data_len + GANSS_OPEN_DRIVER_USB_CHUNK - 1) / GANSS_OPEN_DRIVER_USB_CHUNK);
 }
 
-void ganss_usb_upload_params(uint8_t out[8], int slot, int blocks)
+void ganss_open_driver_usb_upload_params(uint8_t out[8], int slot, int blocks)
 {
     memset(out, 0, 8);
     out[0] = (uint8_t)(slot & 0xFF);
@@ -134,9 +134,9 @@ void ganss_usb_upload_params(uint8_t out[8], int slot, int blocks)
 
 /* ------------------------------- 2.4G -------------------------------- */
 
-int ganss_stream_packet_count(size_t data_len)
+int ganss_open_driver_stream_packet_count(size_t data_len)
 {
-    return (int)((data_len + GANSS_STREAM_PACKET - 1) / GANSS_STREAM_PACKET);
+    return (int)((data_len + GANSS_OPEN_DRIVER_STREAM_PACKET - 1) / GANSS_OPEN_DRIVER_STREAM_PACKET);
 }
 
 static void stream_checksum(uint8_t pkt[32])
@@ -147,7 +147,7 @@ static void stream_checksum(uint8_t pkt[32])
     pkt[31] = (uint8_t)(sum & 0xFF);
 }
 
-void ganss_stream_header(uint8_t pkt[32], int slot, int count)
+void ganss_open_driver_stream_header(uint8_t pkt[32], int slot, int count)
 {
     memset(pkt, 0, 32);
     pkt[0] = 0x7F;
@@ -160,11 +160,11 @@ void ganss_stream_header(uint8_t pkt[32], int slot, int count)
     stream_checksum(pkt);
 }
 
-void ganss_stream_data_packet(uint8_t pkt[32], int index,
+void ganss_open_driver_stream_data_packet(uint8_t pkt[32], int index,
                               const uint8_t *chunk, size_t chunk_len)
 {
-    if (chunk_len > GANSS_STREAM_PACKET)
-        chunk_len = GANSS_STREAM_PACKET;
+    if (chunk_len > GANSS_OPEN_DRIVER_STREAM_PACKET)
+        chunk_len = GANSS_OPEN_DRIVER_STREAM_PACKET;
     memset(pkt, 0, 32);
     pkt[0] = (uint8_t)(0x80 | ((index >> 16) & 0x7F));
     pkt[1] = (uint8_t)(index & 0xFF);
