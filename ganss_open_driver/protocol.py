@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """GANSS 带屏键盘屏幕上传协议。
 
 这一层不依赖任何操作系统 API，只负责把“帧”打包成固件认识的字节流，
@@ -39,12 +38,12 @@ from . import profiles
 SCREEN_W = 240
 SCREEN_H = 135
 SCREEN_MAX_FRAMES = 108
-FRAME_BYTES = SCREEN_W * SCREEN_H * 2      # 64800
+FRAME_BYTES = SCREEN_W * SCREEN_H * 2  # 64800
 SCREEN_HEAD = 0x100
 
 MAGIC = 0x04
 PAYLOAD_LEN = 64
-REPORT_LEN = 65                            # 含 report ID
+REPORT_LEN = 65  # 含 report ID
 
 USB_CHUNK = 4096
 STREAM_PACKET = 28
@@ -71,8 +70,8 @@ class Response(NamedTuple):
 # 命令封装
 # --------------------------------------------------------------------------
 
-def make_payload(opcode: int, params: bytes | str = b"",
-                 size: int = PAYLOAD_LEN) -> bytes:
+
+def make_payload(opcode: int, params: bytes | str = b"", size: int = PAYLOAD_LEN) -> bytes:
     """生成 64 字节 Feature 载荷（不含 report ID）。"""
     if isinstance(params, str):
         params = bytes.fromhex(params.replace(" ", ""))
@@ -110,6 +109,7 @@ def hexdump(data: bytes, prefix: str = "") -> str:
 # 像素与帧缓冲
 # --------------------------------------------------------------------------
 
+
 def rgb_to_565(rgb: bytes | bytearray) -> bytes:
     """RGB888（每像素 3 字节）转 RGB565 小端字节串。"""
     if len(rgb) % 3:
@@ -129,10 +129,12 @@ def delay_to_byte(delay_ms: int) -> int:
     return max(1, min(255, int(delay_ms) // 2))
 
 
-def build_screen_buffer(frames: Sequence[bytes],
-                        delays: Sequence[int],
-                        profile: profiles.DeviceProfile | None = None,
-                        max_frames: int | None = None) -> tuple[bytes, int]:
+def build_screen_buffer(
+    frames: Sequence[bytes],
+    delays: Sequence[int],
+    profile: profiles.DeviceProfile | None = None,
+    max_frames: int | None = None,
+) -> tuple[bytes, int]:
     """把若干 RGB 帧打包成完整屏幕缓冲区。
 
     ``profile`` 决定屏幕尺寸、缓冲区头部长度与帧数上限（见
@@ -164,8 +166,7 @@ def build_screen_buffer(frames: Sequence[bytes],
 
     for frame in frames:
         if len(frame) != width * height * 3:
-            raise ValueError("帧大小错误：%d（应为 %d）"
-                             % (len(frame), width * height * 3))
+            raise ValueError("帧大小错误：%d（应为 %d）" % (len(frame), width * height * 3))
 
     total = profile.buffer_len(n)
     buf = bytearray(b"\xff" * total)
@@ -175,13 +176,12 @@ def build_screen_buffer(frames: Sequence[bytes],
         buf[1 + i] = delay_to_byte(ms)
     off = head
     for frame in frames:
-        buf[off:off + frame_bytes] = rgb_to_565(frame)
+        buf[off : off + frame_bytes] = rgb_to_565(frame)
         off += frame_bytes
     return bytes(buf), n
 
 
-def validate_screen_buffer(data: bytes, frames: int,
-                           profile: profiles.DeviceProfile) -> None:
+def validate_screen_buffer(data: bytes, frames: int, profile: profiles.DeviceProfile) -> None:
     """检查已打包的缓冲区是否与型号参数匹配，不匹配时抛 ``ValueError``。"""
     if frames < 1:
         raise ValueError("帧数必须大于 0")
@@ -189,16 +189,23 @@ def validate_screen_buffer(data: bytes, frames: int,
     if len(data) != expected:
         raise ValueError(
             "缓冲区长度 %d 与型号 %s 不匹配（%d 帧应为 %d 字节，%dx%d）"
-            % (len(data), profile.key, frames, expected,
-               profile.screen_width, profile.screen_height))
+            % (
+                len(data),
+                profile.key,
+                frames,
+                expected,
+                profile.screen_width,
+                profile.screen_height,
+            )
+        )
     if data[0] != frames:
-        raise ValueError("缓冲区帧数字节是 %d，与传入的 %d 不一致"
-                         % (data[0], frames))
+        raise ValueError("缓冲区帧数字节是 %d，与传入的 %d 不一致" % (data[0], frames))
 
 
 # --------------------------------------------------------------------------
 # 有线模式
 # --------------------------------------------------------------------------
+
 
 def usb_block_count(data_len: int) -> int:
     return (data_len + USB_CHUNK - 1) // USB_CHUNK
@@ -206,8 +213,7 @@ def usb_block_count(data_len: int) -> int:
 
 def usb_upload_params(slot: int, blocks: int) -> bytes:
     """Feature 0x72 的参数：槽位 + 5 字节保留 + 16 位块数。"""
-    return bytes([slot & 0xFF]) + b"\x00" * 5 + bytes(
-        [blocks & 0xFF, (blocks >> 8) & 0xFF])
+    return bytes([slot & 0xFF]) + b"\x00" * 5 + bytes([blocks & 0xFF, (blocks >> 8) & 0xFF])
 
 
 def pad_usb_data(data: bytes) -> bytes:
@@ -218,6 +224,7 @@ def pad_usb_data(data: bytes) -> bytes:
 # --------------------------------------------------------------------------
 # 2.4G 模式
 # --------------------------------------------------------------------------
+
 
 def stream_packet_count(data_len: int) -> int:
     return (data_len + STREAM_PACKET - 1) // STREAM_PACKET
@@ -247,7 +254,7 @@ def stream_data_packet(index: int, chunk: bytes) -> bytes:
     pkt[2] = (index >> 8) & 0xFF
     if len(chunk) > STREAM_PACKET:
         raise ValueError("数据包超过 %d 字节" % STREAM_PACKET)
-    pkt[3:3 + len(chunk)] = chunk
+    pkt[3 : 3 + len(chunk)] = chunk
     for i in range(3 + len(chunk), 31):
         pkt[i] = 0xFF
     _checksum(pkt)
@@ -259,5 +266,5 @@ def iter_stream_packets(data: bytes, slot: int) -> Iterable[tuple[str, bytes]]:
     count = stream_packet_count(len(data))
     yield "头部", stream_header(slot, count)
     for idx in range(count):
-        chunk = data[idx * STREAM_PACKET:(idx + 1) * STREAM_PACKET]
+        chunk = data[idx * STREAM_PACKET : (idx + 1) * STREAM_PACKET]
         yield "数据 %d/%d" % (idx + 1, count), stream_data_packet(idx, chunk)

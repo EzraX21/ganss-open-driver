@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """纯 Python 的 GIF / PNG 解码与缩放。
 
 工具的目标是“零第三方依赖”：GIF 和 PNG 用标准库直接解码，不依赖
@@ -21,8 +20,8 @@ class ImageError(Exception):
 
 
 class Frame(NamedTuple):
-    rgb: bytes          # width*height*3
-    delay_ms: int       # 建议显示时长
+    rgb: bytes  # width*height*3
+    delay_ms: int  # 建议显示时长
 
 
 DEFAULT_DELAY_MS = 100
@@ -32,8 +31,10 @@ DEFAULT_DELAY_MS = 100
 # 对外接口
 # ==========================================================================
 
-def load_frames(path: str, stretch: bool = False,
-                width: int = 240, height: int = 135) -> list[Frame]:
+
+def load_frames(
+    path: str, stretch: bool = False, width: int = 240, height: int = 135
+) -> list[Frame]:
     """读取图片并返回统一尺寸的帧列表。"""
     try:
         with open(path, "rb") as fh:
@@ -53,14 +54,19 @@ def load_frames(path: str, stretch: bool = False,
 
     out = []
     for rgb, delay in frames:
-        out.append(Frame(_fit_frame(rgb, sw, sh, width, height, stretch),
-                         delay if delay > 0 else DEFAULT_DELAY_MS))
+        out.append(
+            Frame(
+                _fit_frame(rgb, sw, sh, width, height, stretch),
+                delay if delay > 0 else DEFAULT_DELAY_MS,
+            )
+        )
     return out
 
 
 # ==========================================================================
 # 缩放
 # ==========================================================================
+
 
 def _resize_bilinear(src: bytes, sw: int, sh: int, dw: int, dh: int) -> bytes:
     if sw == dw and sh == dh:
@@ -112,8 +118,7 @@ def _resize_bilinear(src: bytes, sw: int, sh: int, dw: int, dh: int) -> bytes:
     return bytes(out)
 
 
-def _fit_frame(rgb: bytes, sw: int, sh: int,
-               dw: int, dh: int, stretch: bool) -> bytes:
+def _fit_frame(rgb: bytes, sw: int, sh: int, dw: int, dh: int, stretch: bool) -> bytes:
     if stretch:
         return _resize_bilinear(rgb, sw, sh, dw, dh)
     if sw <= 0 or sh <= 0:
@@ -129,13 +134,14 @@ def _fit_frame(rgb: bytes, sw: int, sh: int,
     oy = (dh - nh) // 2
     for y in range(nh):
         dst = ((oy + y) * dw + ox) * 3
-        out[dst:dst + nw * 3] = scaled[y * nw * 3:(y + 1) * nw * 3]
+        out[dst : dst + nw * 3] = scaled[y * nw * 3 : (y + 1) * nw * 3]
     return bytes(out)
 
 
 # ==========================================================================
 # GIF
 # ==========================================================================
+
 
 def _read_subblocks(data: bytes, pos: int) -> tuple[bytes, int]:
     out = bytearray()
@@ -144,7 +150,7 @@ def _read_subblocks(data: bytes, pos: int) -> tuple[bytes, int]:
         pos += 1
         if n == 0:
             break
-        out += data[pos:pos + n]
+        out += data[pos : pos + n]
         pos += n
     return bytes(out), pos
 
@@ -230,7 +236,7 @@ def _decode_gif(data: bytes) -> tuple[int, int, list[tuple[bytes, int]]]:
     global_palette: list[tuple[int, int, int]] = []
     if packed & 0x80:
         n = 2 << (packed & 0x07)
-        raw = data[pos:pos + n * 3]
+        raw = data[pos : pos + n * 3]
         pos += n * 3
         global_palette = _gif_palette(raw, n)
 
@@ -250,20 +256,20 @@ def _decode_gif(data: bytes) -> tuple[int, int, list[tuple[bytes, int]]]:
         block = data[pos]
         pos += 1
 
-        if block == 0x3B:              # trailer
+        if block == 0x3B:  # trailer
             break
 
-        if block == 0x21:              # extension
+        if block == 0x21:  # extension
             if pos >= len(data):
                 break
             label = data[pos]
             pos += 1
-            if label == 0xF9:          # graphic control
+            if label == 0xF9:  # graphic control
                 if pos >= len(data):
                     break
                 size = data[pos]
                 pos += 1
-                gce = data[pos:pos + size]
+                gce = data[pos : pos + size]
                 pos += size
                 if pos < len(data) and data[pos] == 0:
                     pos += 1
@@ -276,7 +282,7 @@ def _decode_gif(data: bytes) -> tuple[int, int, list[tuple[bytes, int]]]:
                 _, pos = _read_subblocks(data, pos)
             continue
 
-        if block != 0x2C:              # unknown block
+        if block != 0x2C:  # unknown block
             break
 
         if pos + 9 > len(data):
@@ -291,7 +297,7 @@ def _decode_gif(data: bytes) -> tuple[int, int, list[tuple[bytes, int]]]:
         palette = global_palette
         if ipacked & 0x80:
             n = 2 << (ipacked & 0x07)
-            raw = data[pos:pos + n * 3]
+            raw = data[pos : pos + n * 3]
             pos += n * 3
             palette = _gif_palette(raw, n)
         if not palette:
@@ -377,8 +383,15 @@ def _gif_palette(raw: bytes, n: int) -> list[tuple[int, int, int]]:
 # ==========================================================================
 
 _PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
-_ADAM7 = ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
-          (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2))
+_ADAM7 = (
+    (0, 0, 8, 8),
+    (4, 0, 8, 8),
+    (0, 4, 4, 8),
+    (2, 0, 4, 4),
+    (0, 2, 2, 4),
+    (1, 0, 2, 2),
+    (0, 1, 1, 2),
+)
 
 
 def _paeth(a: int, b: int, c: int) -> int:
@@ -393,8 +406,9 @@ def _paeth(a: int, b: int, c: int) -> int:
     return c
 
 
-def _png_unfilter(raw: bytes, pos: int, w: int, h: int,
-                  bpp: int, row_bytes: int) -> tuple[bytes, int]:
+def _png_unfilter(
+    raw: bytes, pos: int, w: int, h: int, bpp: int, row_bytes: int
+) -> tuple[bytes, int]:
     out = bytearray(h * row_bytes)
     prev = bytearray(row_bytes)
     o = 0
@@ -403,22 +417,22 @@ def _png_unfilter(raw: bytes, pos: int, w: int, h: int,
             raise ImageError("PNG 像素数据不完整")
         ft = raw[pos]
         pos += 1
-        line = bytearray(raw[pos:pos + row_bytes])
+        line = bytearray(raw[pos : pos + row_bytes])
         if len(line) < row_bytes:
             raise ImageError("PNG 行数据不完整")
         pos += row_bytes
 
-        if ft == 1:                 # Sub
+        if ft == 1:  # Sub
             for i in range(bpp, row_bytes):
                 line[i] = (line[i] + line[i - bpp]) & 0xFF
-        elif ft == 2:               # Up
+        elif ft == 2:  # Up
             for i in range(row_bytes):
                 line[i] = (line[i] + prev[i]) & 0xFF
-        elif ft == 3:               # Average
+        elif ft == 3:  # Average
             for i in range(row_bytes):
                 a = line[i - bpp] if i >= bpp else 0
                 line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
-        elif ft == 4:               # Paeth
+        elif ft == 4:  # Paeth
             for i in range(row_bytes):
                 a = line[i - bpp] if i >= bpp else 0
                 c = prev[i - bpp] if i >= bpp else 0
@@ -426,14 +440,15 @@ def _png_unfilter(raw: bytes, pos: int, w: int, h: int,
         elif ft != 0:
             raise ImageError("未知的 PNG 过滤类型：%d" % ft)
 
-        out[o:o + row_bytes] = line
+        out[o : o + row_bytes] = line
         o += row_bytes
         prev = line
     return bytes(out), pos
 
 
-def _png_row_rgb(row: bytes, w: int, color_type: int, depth: int,
-                 palette: bytes, trns: bytes) -> bytes:
+def _png_row_rgb(
+    row: bytes, w: int, color_type: int, depth: int, palette: bytes, trns: bytes
+) -> bytes:
     channels = _PNG_CHANNELS[color_type]
     out = bytearray(w * 3)
     maxv = (1 << depth) - 1
@@ -481,7 +496,7 @@ def _png_row_rgb(row: bytes, w: int, color_type: int, depth: int,
             a = to8(sample(base + 1))
             v = (v * a + 127) // 255
             out[x * 3] = out[x * 3 + 1] = out[x * 3 + 2] = v
-        else:                       # color_type == 6
+        else:  # color_type == 6
             r = to8(sample(base))
             g = to8(sample(base + 1))
             b = to8(sample(base + 2))
@@ -500,11 +515,11 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes]:
     idat = bytearray()
 
     while pos + 8 <= len(data):
-        length = int.from_bytes(data[pos:pos + 4], "big")
-        tag = data[pos + 4:pos + 8]
+        length = int.from_bytes(data[pos : pos + 4], "big")
+        tag = data[pos + 4 : pos + 8]
         pos += 8
-        chunk = data[pos:pos + length]
-        pos += length + 4          # 跳过 CRC
+        chunk = data[pos : pos + length]
+        pos += length + 4  # 跳过 CRC
         if tag == b"IHDR":
             if len(chunk) < 13:
                 raise ImageError("PNG IHDR 不完整")
@@ -543,9 +558,10 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes]:
         pixels, _ = _png_unfilter(raw, 0, width, height, bpp, row_bytes)
         rgb = bytearray(width * height * 3)
         for y in range(height):
-            row = pixels[y * row_bytes:(y + 1) * row_bytes]
-            rgb[y * width * 3:(y + 1) * width * 3] = _png_row_rgb(
-                row, width, color_type, depth, palette, trns)
+            row = pixels[y * row_bytes : (y + 1) * row_bytes]
+            rgb[y * width * 3 : (y + 1) * width * 3] = _png_row_rgb(
+                row, width, color_type, depth, palette, trns
+            )
         return width, height, bytes(rgb)
 
     canvas = bytearray(width * height * 3)
@@ -558,19 +574,20 @@ def _decode_png(data: bytes) -> tuple[int, int, bytes]:
         row_bytes = (pw * bits_per_pixel + 7) // 8
         pixels, pos = _png_unfilter(raw, pos, pw, ph, bpp, row_bytes)
         for yy in range(ph):
-            row = pixels[yy * row_bytes:(yy + 1) * row_bytes]
+            row = pixels[yy * row_bytes : (yy + 1) * row_bytes]
             line = _png_row_rgb(row, pw, color_type, depth, palette, trns)
             cy = y0 + yy * dy
             for xx in range(pw):
                 cx = x0 + xx * dx
                 o = (cy * width + cx) * 3
-                canvas[o:o + 3] = line[xx * 3:xx * 3 + 3]
+                canvas[o : o + 3] = line[xx * 3 : xx * 3 + 3]
     return width, height, bytes(canvas)
 
 
 # ==========================================================================
 # ImageMagick 回退（仅用于 GIF/PNG 之外的格式）
 # ==========================================================================
+
 
 def _im_tool(name: str) -> list[str] | None:
     if shutil.which("magick"):
@@ -579,38 +596,47 @@ def _im_tool(name: str) -> list[str] | None:
     return [exe] if exe else None
 
 
-def _decode_with_imagemagick(path: str, width: int, height: int,
-                             stretch: bool) -> list[Frame]:
+def _decode_with_imagemagick(path: str, width: int, height: int, stretch: bool) -> list[Frame]:
     convert = _im_tool("convert")
     identify = _im_tool("identify")
     if not convert or not identify:
         raise ImageError(
             "无法解码该格式。内置解码器只支持 GIF 和 PNG；"
-            "其它格式需要安装 ImageMagick（magick / convert）。")
+            "其它格式需要安装 ImageMagick（magick / convert）。"
+        )
 
     cmd = list(convert) + [path, "-coalesce"]
     if stretch:
         cmd += ["-resize", "%dx%d!" % (width, height)]
     else:
-        cmd += ["-resize", "%dx%d" % (width, height),
-                "-background", "black", "-gravity", "center",
-                "-extent", "%dx%d" % (width, height)]
+        cmd += [
+            "-resize",
+            "%dx%d" % (width, height),
+            "-background",
+            "black",
+            "-gravity",
+            "center",
+            "-extent",
+            "%dx%d" % (width, height),
+        ]
     cmd += ["-depth", "8", "rgb:-"]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    proc = subprocess.run(cmd, capture_output=True)
     if proc.returncode != 0:
         msg = proc.stderr.decode("utf-8", "replace").strip()
-        raise ImageError("图片解码失败：%s" % (msg or "ImageMagick 返回 %d"
-                                              % proc.returncode))
+        raise ImageError("图片解码失败：%s" % (msg or "ImageMagick 返回 %d" % proc.returncode))
 
     frame_bytes = width * height * 3
     raw = proc.stdout
     if not raw or len(raw) % frame_bytes:
         raise ImageError("解码结果大小异常：%d 字节" % len(raw))
-    frames = [raw[i:i + frame_bytes] for i in range(0, len(raw), frame_bytes)]
+    frames = [raw[i : i + frame_bytes] for i in range(0, len(raw), frame_bytes)]
 
     delays: list[int] = []
-    proc = subprocess.run(list(identify) + ["-format", "%T\n", path],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    proc = subprocess.run(
+        list(identify) + ["-format", "%T\n", path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
     if proc.returncode == 0:
         for token in proc.stdout.decode("ascii", "ignore").split():
             try:

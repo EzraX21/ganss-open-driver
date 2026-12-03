@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """HID 抽象层。
 
 上层只依赖 :class:`DeviceInfo`、:class:`FeatureChannel`、:class:`RawChannel`，
@@ -41,7 +40,7 @@ class DeviceInfo:
     usage_page: int
     usage: int
     product: str = ""
-    report_in: int = 0          # 不含 report ID
+    report_in: int = 0  # 不含 report ID
     report_out: int = 0
     report_feat: int = 0
     extra: dict = field(default_factory=dict)
@@ -52,8 +51,12 @@ class DeviceInfo:
 
     def label(self) -> str:
         return "%04x:%04x if=%d usage=%04x:%04x" % (
-            self.vid, self.pid, self.interface,
-            self.usage_page, self.usage)
+            self.vid,
+            self.pid,
+            self.interface,
+            self.usage_page,
+            self.usage,
+        )
 
 
 class FeatureChannel:
@@ -136,11 +139,18 @@ def open_raw(path: str, input_len: int = 0) -> RawChannel:
 # 通用命令收发
 # --------------------------------------------------------------------------
 
-def send_command(channel: FeatureChannel, opcode: int,
-                 params: bytes | str = b"", retries: int = 3,
-                 delay: float = 0.02, timeout: float = 1.0):
+
+def send_command(
+    channel: FeatureChannel,
+    opcode: int,
+    params: bytes | str = b"",
+    retries: int = 3,
+    delay: float = 0.02,
+    timeout: float = 1.0,
+):
     """发送一条 0x04 命令并读取响应，返回 ``(ok, request, response)``。"""
     import time
+
     from .protocol import parse_response
 
     payload = make_payload(opcode, params)

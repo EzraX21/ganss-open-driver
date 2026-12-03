@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """Windows 后端的结构冒烟测试（可以在 Linux / macOS 上运行）。
 
 真实的 ``windows_hid`` 只能在 Windows 上导入，因为它需要 ``ctypes.WinDLL``。
@@ -73,19 +72,20 @@ def check(name, cond, detail=""):
 
 
 # ---------------------------------------------------------------- 基本解析
-check("interface mi_03", wh._interface_number(
-    r"\\?\hid#vid_05ac&pid_024f&mi_03#7&1&0&0000#{x}") == 3)
-check("interface 无 mi_", wh._interface_number(
-    r"\\?\hid#vid_32c2&pid_0066#7&1&0&0000#{x}") == -1)
+check(
+    "interface mi_03", wh._interface_number(r"\\?\hid#vid_05ac&pid_024f&mi_03#7&1&0&0000#{x}") == 3
+)
+check("interface 无 mi_", wh._interface_number(r"\\?\hid#vid_32c2&pid_0066#7&1&0&0000#{x}") == -1)
 
 # ---------------------------------------------------------------- 详情路径
-PATH = (r"\\?\hid#vid_05ac&pid_024f&mi_03"
-        r"#7&1f2e3d4c&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}")
+PATH = (
+    r"\\?\hid#vid_05ac&pid_024f&mi_03"
+    r"#7&1f2e3d4c&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+)
 
 
 def detail(hdev, did, buf, size, req, devinfo):
-    ctypes.memmove(ctypes.addressof(buf) + 4, PATH,
-                   (len(PATH) + 1) * ctypes.sizeof(ctypes.c_wchar))
+    ctypes.memmove(ctypes.addressof(buf) + 4, PATH, (len(PATH) + 1) * ctypes.sizeof(ctypes.c_wchar))
     return 1
 
 
@@ -144,12 +144,15 @@ check("inspect 返回对象", info is not None)
 check("inspect vid/pid", info.vid == 0x05AC and info.pid == 0x024F)
 check("inspect iface", info.interface == 3, str(info.interface))
 check("inspect usage", info.usage_page == 0xFF13 and info.usage == 1)
-check("inspect 长度去 report ID",
-      (info.report_in, info.report_out, info.report_feat) == (64, 64, 64),
-      str((info.report_in, info.report_out, info.report_feat)))
+check(
+    "inspect 长度去 report ID",
+    (info.report_in, info.report_out, info.report_feat) == (64, 64, 64),
+    str((info.report_in, info.report_out, info.report_feat)),
+)
 check("inspect 回退到 0 访问", info.extra["query_only"] is True)
 check("inspect 第二次访问权限为 0", open_calls[1][0] == 0, str(open_calls))
 check("inspect product", info.product == "SONiX GS3108T-PRO")
+
 
 # ---------------------------------------------------------------- 枚举
 def enum_iface(hdev, devinfo, guid, index, did):
@@ -200,8 +203,9 @@ ch = wh.WindowsRawChannel(PATH, input_len=33)
 ch.write(b"\x7f" + bytes(31))
 check("raw 写入补 report ID", events[-1] == ("write", 33), str(events[-1]))
 data = ch.read(32, 100)
-check("raw 读取剥离 report ID",
-      data == bytes(range(32)), "%d 字节 %s" % (len(data), data[:4].hex()))
+check(
+    "raw 读取剥离 report ID", data == bytes(range(32)), "%d 字节 %s" % (len(data), data[:4].hex())
+)
 ch.close()
 
 # ---------------------------------------------------------------- Feature
@@ -224,12 +228,13 @@ hid.HidD_GetFeature.fn = get_feature
 kernel32.CreateFileW.fn = lambda *a: 0x1234
 fc = wh.WindowsFeatureChannel(PATH)
 fc.send_payload(b"\x04\x18" + bytes(62))
-check("feature SetFeature 长度 65",
-      feature_events[-1] == ("set", b"\x00\x04\x18" + bytes(62), 65),
-      repr(feature_events[-1][2]))
+check(
+    "feature SetFeature 长度 65",
+    feature_events[-1] == ("set", b"\x00\x04\x18" + bytes(62), 65),
+    repr(feature_events[-1][2]),
+)
 resp = fc.get_payload()
-check("feature GetFeature 去 report ID", resp[:4] == b"\x04\x18\x00\x01",
-      resp[:4].hex())
+check("feature GetFeature 去 report ID", resp[:4] == b"\x04\x18\x00\x01", resp[:4].hex())
 fc.close()
 
 print()

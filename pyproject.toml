@@ -24,3 +24,14 @@ ganss-open-driver = "ganss_open_driver.ui:main"
 
 [tool.setuptools]
 packages = ["ganss_open_driver"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP", "SIM", "BLE"]
+# 中文提示语里不可避免的长行，以及 deliberately 的宽泛捕获
+# UP031（% 格式化 → f-string）在这里不启用：这个仓库大量用 "%02x" 这类十六进制
+# 格式串打印协议字节，批量改写成 f-string 容易改错格式宽度，收益不足以冒险。
+ignore = ["E501", "BLE001", "UP006", "UP035", "UP045", "UP031"]
