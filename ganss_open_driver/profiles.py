@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """GANSS 带屏键盘型号配置（profile）。
 
 一个型号 = 一组平台无关的参数，全部集中在这里：
@@ -39,9 +38,9 @@ def _norm(text: str) -> str:
 class DeviceProfile:
     """一个键盘型号的静态参数。"""
 
-    key: str                       # 稳定标识，如 "GS3108T-PRO"
-    name: str                      # 展示名，如 "GANSS GS3108T-PRO"
-    usb: VidPid | None = None      # 有线模式的 VID/PID
+    key: str  # 稳定标识，如 "GS3108T-PRO"
+    name: str  # 展示名，如 "GANSS GS3108T-PRO"
+    usb: VidPid | None = None  # 有线模式的 VID/PID
     wireless: VidPid | None = None  # 2.4G 键盘 / 流式通道的 VID/PID
     receiver: VidPid | None = None  # 2.4G 接收器的 VID/PID
     aliases: tuple[str, ...] = ()  # 额外可接受的 --profile 名字
@@ -49,16 +48,18 @@ class DeviceProfile:
     screen_width: int = 240
     screen_height: int = 135
     max_frames: int = 108
-    head: int = 0x100              # gif_headlength
+    head: int = 0x100  # gif_headlength
 
     def __post_init__(self) -> None:
         if not str(self.key).strip():
             raise ValueError("profile.key 不能为空")
         if not str(self.name).strip():
             raise ValueError("profile.name 不能为空")
-        for label, value in (("usb", self.usb),
-                             ("wireless", self.wireless),
-                             ("receiver", self.receiver)):
+        for label, value in (
+            ("usb", self.usb),
+            ("wireless", self.wireless),
+            ("receiver", self.receiver),
+        ):
             if value is None:
                 continue
             if len(value) != 2:
@@ -97,8 +98,7 @@ class DeviceProfile:
 
     def matches(self, device: Any) -> bool:
         """设备的 VID/PID 是否属于这个型号（不判断产品名）。"""
-        return (int(getattr(device, "vid", -1)),
-                int(getattr(device, "pid", -1))) in self.vidpids
+        return (int(getattr(device, "vid", -1)), int(getattr(device, "pid", -1))) in self.vidpids
 
     def matches_product(self, product: str) -> bool:
         """产品字符串是否命中该型号的关键字。"""
@@ -112,9 +112,9 @@ class DeviceProfile:
 
     def to_dict(self) -> dict[str, Any]:
         """转成可 JSON 序列化的字典（``load_profile_file`` 的逆操作）。"""
+
         def vp(value: VidPid | None) -> list[str] | None:
-            return None if value is None else ["%04x" % value[0],
-                                               "%04x" % value[1]]
+            return None if value is None else ["%04x" % value[0], "%04x" % value[1]]
 
         return {
             "key": self.key,
@@ -165,6 +165,7 @@ EXTRA_NAMES: dict[VidPid, str] = {
 # 查询
 # --------------------------------------------------------------------------
 
+
 def all_profiles() -> tuple[DeviceProfile, ...]:
     return BUILTIN_PROFILES
 
@@ -200,8 +201,7 @@ def for_device(device: Any) -> DeviceProfile | None:
     例如多款 GANSS 键盘都借用 ``05ac:024f``，这时 ``product_names``
     里的关键字（如 ``GS3108T-PRO``）就是唯一可靠的区分依据。
     """
-    vidpid = (int(getattr(device, "vid", -1)),
-              int(getattr(device, "pid", -1)))
+    vidpid = (int(getattr(device, "vid", -1)), int(getattr(device, "pid", -1)))
     candidates = [p for p in BUILTIN_PROFILES if vidpid in p.vidpids]
     if not candidates:
         return None
@@ -237,31 +237,33 @@ def device_name(vid: int, pid: int) -> str:
 # 自定义型号（JSON）
 # --------------------------------------------------------------------------
 
+
 def _parse_vidpid(value: Any, label: str) -> VidPid | None:
     if value is None or value == "":
         return None
     if isinstance(value, str):
         text = value.strip().lower().replace(":", "").replace("0x", "")
         if len(text) != 8:
-            raise ValueError("%s 必须写成 \"05ac:024f\" 或 [0x05ac, 0x024f]"
-                             % label)
+            raise ValueError('%s 必须写成 "05ac:024f" 或 [0x05ac, 0x024f]' % label)
         try:
             return int(text[:4], 16), int(text[4:], 16)
         except ValueError:
-            raise ValueError("%s 不是合法的 VID/PID：%r" % (label, value))
+            raise ValueError("%s 不是合法的 VID/PID：%r" % (label, value)) from None
     if isinstance(value, (list, tuple)) and len(value) == 2:
+
         def one(item: Any) -> int:
             if isinstance(item, str):
                 return int(item, 0)
             return int(item)
+
         try:
             vid, pid = one(value[0]), one(value[1])
         except (TypeError, ValueError):
-            raise ValueError("%s 不是合法的 VID/PID：%r" % (label, value))
+            raise ValueError("%s 不是合法的 VID/PID：%r" % (label, value)) from None
         if not (0 <= vid <= 0xFFFF and 0 <= pid <= 0xFFFF):
             raise ValueError("%s 的 VID/PID 超出 16 位范围" % label)
         return vid, pid
-    raise ValueError("%s 必须写成 \"05ac:024f\" 或 [0x05ac, 0x024f]" % label)
+    raise ValueError('%s 必须写成 "05ac:024f" 或 [0x05ac, 0x024f]' % label)
 
 
 def _parse_int(value: Any, label: str, default: int) -> int:
@@ -294,12 +296,12 @@ def load_profile_file(path: str | os.PathLike[str]) -> DeviceProfile:
     只有 ``key`` 和 ``name`` 是必填的；其余字段使用默认值。
     """
     try:
-        with open(path, "r", encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except OSError as exc:
-        raise ValueError("无法读取型号文件 %s：%s" % (path, exc))
+        raise ValueError("无法读取型号文件 %s：%s" % (path, exc)) from exc
     except json.JSONDecodeError as exc:
-        raise ValueError("型号文件不是合法 JSON：%s（%s）" % (path, exc))
+        raise ValueError("型号文件不是合法 JSON：%s（%s）" % (path, exc)) from exc
     if not isinstance(data, dict):
         raise ValueError("型号配置必须是一个 JSON 对象：%s" % path)
 
@@ -312,7 +314,7 @@ def load_profile_file(path: str | os.PathLike[str]) -> DeviceProfile:
             width = int(width_text.strip(), 0)
             height = int(height_text.strip(), 0)
         except ValueError:
-            raise ValueError("screen 必须写成 \"240x135\"：%r" % screen)
+            raise ValueError('screen 必须写成 "240x135"：%r' % screen) from None
 
     return DeviceProfile(
         key=str(data.get("key", "") or "").strip(),
@@ -346,8 +348,7 @@ def load_profile(key_or_path: str) -> DeviceProfile:
     if text.lower().endswith(".json"):
         return load_profile_file(os.path.expanduser(text))
     names = "、".join(p.key for p in all_profiles())
-    raise ValueError("未知型号 %r，可选：%s；也可以传 @型号.json"
-                     % (key_or_path, names))
+    raise ValueError("未知型号 %r，可选：%s；也可以传 @型号.json" % (key_or_path, names))
 
 
 __all__ = [

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Linux 原生 HID 后端。
 
 不依赖 libhidapi：设备通过 sysfs 枚举，数据通过 ``/dev/hidraw*`` 读写，
@@ -10,6 +9,7 @@ Feature Report 用 ``HIDIOCSFEATURE`` / ``HIDIOCGFEATURE`` ioctl。
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import glob
 import os
@@ -24,8 +24,7 @@ _IOC_READ_WRITE = 0x03
 
 
 def _ioc(direction: int, type_char: str, nr: int, size: int) -> int:
-    return ((direction << 30) | (size << 16) |
-            (ord(type_char) << 8) | nr)
+    return (direction << 30) | (size << 16) | (ord(type_char) << 8) | nr
 
 
 def _hid_sfeature(length: int) -> int:
@@ -40,9 +39,10 @@ def _hid_gfeature(length: int) -> int:
 # sysfs
 # --------------------------------------------------------------------------
 
+
 def _read_text(path: str, default: str = "") -> str:
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        with open(path, encoding="utf-8", errors="replace") as fh:
             return fh.read().strip()
     except OSError:
         return default
@@ -77,7 +77,7 @@ def _parse_report_descriptor(data: bytes) -> tuple[int, int, int, int, int]:
     while i < len(data):
         item = data[i]
         i += 1
-        if item == 0xFE:                 # long item
+        if item == 0xFE:  # long item
             if i + 1 >= len(data):
                 break
             data_size = data[i]
@@ -89,30 +89,30 @@ def _parse_report_descriptor(data: bytes) -> tuple[int, int, int, int, int]:
         btype = (item >> 2) & 0x03
         value = 0
         if bsize:
-            value = int.from_bytes(data[i:i + bsize], "little")
+            value = int.from_bytes(data[i : i + bsize], "little")
             i += bsize
 
-        if btype == 1:                   # Global
-            if btag == 0 and not seen_page:      # Usage Page
+        if btype == 1:  # Global
+            if btag == 0 and not seen_page:  # Usage Page
                 usage_page = value
                 seen_page = True
-            elif btag == 7:                      # Report Size
+            elif btag == 7:  # Report Size
                 report_size = value
-            elif btag == 8:                      # Report ID
+            elif btag == 8:  # Report ID
                 pass
-            elif btag == 9:                      # Report Count
+            elif btag == 9:  # Report Count
                 report_count = value
-        elif btype == 2:                 # Local
-            if btag == 0 and not seen_usage:     # Usage
+        elif btype == 2:  # Local
+            if btag == 0 and not seen_usage:  # Usage
                 usage = value
                 seen_usage = True
-        elif btype == 0:                 # Main
+        elif btype == 0:  # Main
             nbytes = (report_count * report_size + 7) // 8
-            if btag == 8:                # Input
+            if btag == 8:  # Input
                 max_in = max(max_in, nbytes)
-            elif btag == 9:              # Output
+            elif btag == 9:  # Output
                 max_out = max(max_out, nbytes)
-            elif btag == 11:             # Feature
+            elif btag == 11:  # Feature
                 max_feat = max(max_feat, nbytes)
 
     return usage_page, usage, max_in, max_out, max_feat
@@ -120,8 +120,7 @@ def _parse_report_descriptor(data: bytes) -> tuple[int, int, int, int, int]:
 
 def enumerate_devices() -> list[DeviceInfo]:
     devices: list[DeviceInfo] = []
-    for syspath in sorted(glob.glob("/sys/class/hidraw/hidraw*"),
-                          key=_natural_key):
+    for syspath in sorted(glob.glob("/sys/class/hidraw/hidraw*"), key=_natural_key):
         node = os.path.basename(syspath)
         devpath = "/dev/" + node
         uevent = _read_text(os.path.join(syspath, "device", "uevent"))
@@ -140,33 +139,32 @@ def enumerate_devices() -> list[DeviceInfo]:
             except ValueError:
                 pass
 
-        interface = _read_int(os.path.join(syspath, "device", "..",
-                                           "bInterfaceNumber"), -1)
+        interface = _read_int(os.path.join(syspath, "device", "..", "bInterfaceNumber"), -1)
 
         usage_page = usage = 0
         rin = rout = rfeat = 0
         try:
-            with open(os.path.join(syspath, "device", "report_descriptor"),
-                      "rb") as fh:
+            with open(os.path.join(syspath, "device", "report_descriptor"), "rb") as fh:
                 descriptor = fh.read()
-            usage_page, usage, rin, rout, rfeat = _parse_report_descriptor(
-                descriptor)
+            usage_page, usage, rin, rout, rfeat = _parse_report_descriptor(descriptor)
         except OSError:
             pass
 
-        devices.append(DeviceInfo(
-            path=devpath,
-            vid=vid,
-            pid=pid,
-            interface=interface,
-            usage_page=usage_page,
-            usage=usage,
-            product=info.get("HID_NAME", ""),
-            report_in=rin,
-            report_out=rout,
-            report_feat=rfeat,
-            extra={"sysfs": syspath},
-        ))
+        devices.append(
+            DeviceInfo(
+                path=devpath,
+                vid=vid,
+                pid=pid,
+                interface=interface,
+                usage_page=usage_page,
+                usage=usage,
+                product=info.get("HID_NAME", ""),
+                report_in=rin,
+                report_out=rout,
+                report_feat=rfeat,
+                extra={"sysfs": syspath},
+            )
+        )
     return devices
 
 
@@ -174,21 +172,19 @@ def enumerate_devices() -> list[DeviceInfo]:
 # 通道
 # --------------------------------------------------------------------------
 
+
 class LinuxFeatureChannel(FeatureChannel):
     def __init__(self, path: str):
         try:
             self.fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
         except OSError as exc:
-            raise HidError("无法打开 %s：%s（检查 udev 权限）"
-                           % (path, exc)) from exc
+            raise HidError("无法打开 %s：%s（检查 udev 权限）" % (path, exc)) from exc
         self.path = path
 
     def close(self) -> None:
         if getattr(self, "fd", None) is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.close(self.fd)
-            except OSError:
-                pass
             self.fd = None
 
     def send_payload(self, payload: bytes) -> None:
@@ -212,16 +208,13 @@ class LinuxRawChannel(RawChannel):
         try:
             self.fd = os.open(path, os.O_RDWR | os.O_CLOEXEC)
         except OSError as exc:
-            raise HidError("无法打开 %s：%s（检查 udev 权限）"
-                           % (path, exc)) from exc
+            raise HidError("无法打开 %s：%s（检查 udev 权限）" % (path, exc)) from exc
         self.path = path
 
     def close(self) -> None:
         if getattr(self, "fd", None) is not None:
-            try:
+            with contextlib.suppress(OSError):
                 os.close(self.fd)
-            except OSError:
-                pass
             self.fd = None
 
     def write(self, payload: bytes) -> None:
@@ -237,8 +230,7 @@ class LinuxRawChannel(RawChannel):
 
     def read(self, length: int, timeout_ms: int) -> bytes:
         try:
-            ready, _, _ = select.select([self.fd], [], [],
-                                        max(0, timeout_ms) / 1000.0)
+            ready, _, _ = select.select([self.fd], [], [], max(0, timeout_ms) / 1000.0)
         except OSError as exc:
             raise HidError("HID 等待失败：%s" % exc) from exc
         if not ready:

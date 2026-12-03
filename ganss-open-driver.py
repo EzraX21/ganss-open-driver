@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """GANSS 带屏键盘屏幕工具入口。
 
 直接运行本文件即可：

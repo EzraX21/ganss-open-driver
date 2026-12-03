@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Windows 原生 HID 后端。
 
 不依赖 hidapi / pywin32 / libusb：设备通过 SetupAPI 枚举，报告通过
@@ -17,7 +16,7 @@ from ctypes import wintypes
 
 from .hid import DeviceInfo, FeatureChannel, HidError, HidTimeout, RawChannel
 
-if not hasattr(ctypes, "WinDLL"):          # 在 Linux 上 import 时给出明确错误
+if not hasattr(ctypes, "WinDLL"):  # 在 Linux 上 import 时给出明确错误
     raise ImportError("windows_hid 只能在 Windows 上使用")
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -104,11 +103,9 @@ class OVERLAPPED(ctypes.Structure):
 
 hid.HidD_GetHidGuid.argtypes = [ctypes.POINTER(GUID)]
 hid.HidD_GetHidGuid.restype = None
-hid.HidD_GetAttributes.argtypes = [wintypes.HANDLE,
-                                   ctypes.POINTER(HIDD_ATTRIBUTES)]
+hid.HidD_GetAttributes.argtypes = [wintypes.HANDLE, ctypes.POINTER(HIDD_ATTRIBUTES)]
 hid.HidD_GetAttributes.restype = wintypes.BOOLEAN
-hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE,
-                                      ctypes.POINTER(ctypes.c_void_p)]
+hid.HidD_GetPreparsedData.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
 hid.HidD_GetPreparsedData.restype = wintypes.BOOLEAN
 hid.HidD_FreePreparsedData.argtypes = [ctypes.c_void_p]
 hid.HidD_FreePreparsedData.restype = wintypes.BOOLEAN
@@ -118,48 +115,74 @@ hid.HidD_SetFeature.argtypes = [wintypes.HANDLE, ctypes.c_char_p, wintypes.DWORD
 hid.HidD_SetFeature.restype = wintypes.BOOLEAN
 hid.HidD_GetFeature.argtypes = [wintypes.HANDLE, ctypes.c_char_p, wintypes.DWORD]
 hid.HidD_GetFeature.restype = wintypes.BOOLEAN
-hid.HidD_GetProductString.argtypes = [wintypes.HANDLE, ctypes.c_wchar_p,
-                                      wintypes.DWORD]
+hid.HidD_GetProductString.argtypes = [wintypes.HANDLE, ctypes.c_wchar_p, wintypes.DWORD]
 hid.HidD_GetProductString.restype = wintypes.BOOLEAN
 
-setupapi.SetupDiGetClassDevsW.argtypes = [ctypes.POINTER(GUID), wintypes.LPCWSTR,
-                                          wintypes.HWND, wintypes.DWORD]
+setupapi.SetupDiGetClassDevsW.argtypes = [
+    ctypes.POINTER(GUID),
+    wintypes.LPCWSTR,
+    wintypes.HWND,
+    wintypes.DWORD,
+]
 setupapi.SetupDiGetClassDevsW.restype = wintypes.HANDLE
 setupapi.SetupDiEnumDeviceInterfaces.argtypes = [
-    wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(GUID), wintypes.DWORD,
-    ctypes.POINTER(SP_DEVICE_INTERFACE_DATA)]
+    wintypes.HANDLE,
+    ctypes.c_void_p,
+    ctypes.POINTER(GUID),
+    wintypes.DWORD,
+    ctypes.POINTER(SP_DEVICE_INTERFACE_DATA),
+]
 setupapi.SetupDiEnumDeviceInterfaces.restype = wintypes.BOOL
 setupapi.SetupDiGetDeviceInterfaceDetailW.argtypes = [
-    wintypes.HANDLE, ctypes.POINTER(SP_DEVICE_INTERFACE_DATA), ctypes.c_void_p,
-    wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p]
+    wintypes.HANDLE,
+    ctypes.POINTER(SP_DEVICE_INTERFACE_DATA),
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+    ctypes.c_void_p,
+]
 setupapi.SetupDiGetDeviceInterfaceDetailW.restype = wintypes.BOOL
 setupapi.SetupDiDestroyDeviceInfoList.argtypes = [wintypes.HANDLE]
 setupapi.SetupDiDestroyDeviceInfoList.restype = wintypes.BOOL
 
-kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD,
-                                 wintypes.DWORD, ctypes.c_void_p,
-                                 wintypes.DWORD, wintypes.DWORD,
-                                 wintypes.HANDLE]
+kernel32.CreateFileW.argtypes = [
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.HANDLE,
+]
 kernel32.CreateFileW.restype = wintypes.HANDLE
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.CloseHandle.restype = wintypes.BOOL
-kernel32.WriteFile.argtypes = [wintypes.HANDLE, ctypes.c_char_p, wintypes.DWORD,
-                               ctypes.POINTER(wintypes.DWORD),
-                               ctypes.POINTER(OVERLAPPED)]
+kernel32.WriteFile.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_char_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+    ctypes.POINTER(OVERLAPPED),
+]
 kernel32.WriteFile.restype = wintypes.BOOL
-kernel32.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
-                              ctypes.POINTER(wintypes.DWORD),
-                              ctypes.POINTER(OVERLAPPED)]
+kernel32.ReadFile.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
+    ctypes.POINTER(OVERLAPPED),
+]
 kernel32.ReadFile.restype = wintypes.BOOL
-kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL,
-                                  wintypes.BOOL, wintypes.LPCWSTR]
+kernel32.CreateEventW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
 kernel32.CreateEventW.restype = wintypes.HANDLE
 kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 kernel32.WaitForSingleObject.restype = wintypes.DWORD
-kernel32.GetOverlappedResult.argtypes = [wintypes.HANDLE,
-                                         ctypes.POINTER(OVERLAPPED),
-                                         ctypes.POINTER(wintypes.DWORD),
-                                         wintypes.BOOL]
+kernel32.GetOverlappedResult.argtypes = [
+    wintypes.HANDLE,
+    ctypes.POINTER(OVERLAPPED),
+    ctypes.POINTER(wintypes.DWORD),
+    wintypes.BOOL,
+]
 kernel32.GetOverlappedResult.restype = wintypes.BOOL
 kernel32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.POINTER(OVERLAPPED)]
 kernel32.CancelIoEx.restype = wintypes.BOOL
@@ -169,12 +192,14 @@ kernel32.CancelIoEx.restype = wintypes.BOOL
 # 枚举
 # --------------------------------------------------------------------------
 
+
 def _interface_detail_path(hdev, did) -> str | None:
     buf = ctypes.create_string_buffer(4096)
     cbsize = 8 if ctypes.sizeof(ctypes.c_void_p) == 8 else 6
     ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[0] = cbsize
     ok = setupapi.SetupDiGetDeviceInterfaceDetailW(
-        hdev, ctypes.byref(did), buf, len(buf), None, None)
+        hdev, ctypes.byref(did), buf, len(buf), None, None
+    )
     if not ok:
         return None
     return ctypes.wstring_at(ctypes.addressof(buf) + 4)
@@ -183,8 +208,14 @@ def _interface_detail_path(hdev, did) -> str | None:
 def _open_handle(path: str, overlapped: bool = False):
     flags = FILE_FLAG_OVERLAPPED if overlapped else 0
     handle = kernel32.CreateFileW(
-        path, GENERIC_READ | GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, flags, None)
+        path,
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE,
+        None,
+        OPEN_EXISTING,
+        flags,
+        None,
+    )
     if not handle or handle == INVALID_HANDLE_VALUE:
         err = ctypes.get_last_error()
         raise HidError("无法打开 %s（Windows 错误 %d）" % (path, err))
@@ -194,8 +225,8 @@ def _open_handle(path: str, overlapped: bool = False):
 def _open_query_handle(path: str):
     """只查询属性时使用 0 访问权限，避免与系统独占的键盘/鼠标接口冲突。"""
     handle = kernel32.CreateFileW(
-        path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING,
-        0, None)
+        path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None
+    )
     if not handle or handle == INVALID_HANDLE_VALUE:
         err = ctypes.get_last_error()
         raise HidError("无法查询 %s（Windows 错误 %d）" % (path, err))
@@ -266,7 +297,8 @@ def enumerate_devices() -> list[DeviceInfo]:
     guid = GUID()
     hid.HidD_GetHidGuid(ctypes.byref(guid))
     hdev = setupapi.SetupDiGetClassDevsW(
-        ctypes.byref(guid), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)
+        ctypes.byref(guid), None, None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE
+    )
     if not hdev or hdev == INVALID_HANDLE_VALUE:
         return []
 
@@ -277,7 +309,8 @@ def enumerate_devices() -> list[DeviceInfo]:
             did = SP_DEVICE_INTERFACE_DATA()
             did.cbSize = ctypes.sizeof(did)
             if not setupapi.SetupDiEnumDeviceInterfaces(
-                    hdev, None, ctypes.byref(guid), index, ctypes.byref(did)):
+                hdev, None, ctypes.byref(guid), index, ctypes.byref(did)
+            ):
                 break
             index += 1
             path = _interface_detail_path(hdev, did)
@@ -298,6 +331,7 @@ def enumerate_devices() -> list[DeviceInfo]:
 # Overlapped I/O 辅助
 # --------------------------------------------------------------------------
 
+
 def _wait_overlapped(handle, ov, timeout_ms: int) -> bool:
     result = kernel32.WaitForSingleObject(ov.hEvent, timeout_ms)
     if result == WAIT_OBJECT_0:
@@ -307,14 +341,14 @@ def _wait_overlapped(handle, ov, timeout_ms: int) -> bool:
     kernel32.CancelIoEx(handle, ctypes.byref(ov))
     kernel32.WaitForSingleObject(ov.hEvent, 1000)
     got = wintypes.DWORD()
-    kernel32.GetOverlappedResult(handle, ctypes.byref(ov),
-                                 ctypes.byref(got), False)
+    kernel32.GetOverlappedResult(handle, ctypes.byref(ov), ctypes.byref(got), False)
     return False
 
 
 # --------------------------------------------------------------------------
 # 通道
 # --------------------------------------------------------------------------
+
 
 class WindowsFeatureChannel(FeatureChannel):
     def __init__(self, path: str):
@@ -328,22 +362,20 @@ class WindowsFeatureChannel(FeatureChannel):
     def send_payload(self, payload: bytes) -> None:
         buf = b"\x00" + bytes(payload)
         if not hid.HidD_SetFeature(self.handle, buf, len(buf)):
-            raise HidError("SetFeature 失败（Windows 错误 %d）"
-                           % ctypes.get_last_error())
+            raise HidError("SetFeature 失败（Windows 错误 %d）" % ctypes.get_last_error())
 
     def get_payload(self, timeout: float = 1.0) -> bytes:
         buf = ctypes.create_string_buffer(65)
         buf[0] = b"\x00"
         if not hid.HidD_GetFeature(self.handle, buf, 65):
-            raise HidError("GetFeature 失败（Windows 错误 %d）"
-                           % ctypes.get_last_error())
+            raise HidError("GetFeature 失败（Windows 错误 %d）" % ctypes.get_last_error())
         return buf.raw[1:65]
 
 
 class WindowsRawChannel(RawChannel):
     def __init__(self, path: str, input_len: int = 0):
         self.path = path
-        self.input_len = max(0, input_len)      # 含 report ID
+        self.input_len = max(0, input_len)  # 含 report ID
         self.handle = _open_handle(path, overlapped=True)
 
     def close(self) -> None:
@@ -358,22 +390,20 @@ class WindowsRawChannel(RawChannel):
             raise HidError("CreateEventW 失败")
         written = wintypes.DWORD()
         try:
-            ok = kernel32.WriteFile(self.handle, data, len(data),
-                                    ctypes.byref(written), ctypes.byref(ov))
+            ok = kernel32.WriteFile(
+                self.handle, data, len(data), ctypes.byref(written), ctypes.byref(ov)
+            )
             if not ok:
                 if ctypes.get_last_error() != ERROR_IO_PENDING:
-                    raise HidError("HID 写入失败（Windows 错误 %d）"
-                                   % ctypes.get_last_error())
+                    raise HidError("HID 写入失败（Windows 错误 %d）" % ctypes.get_last_error())
                 if not _wait_overlapped(self.handle, ov, 5000):
                     raise HidTimeout("HID 写入超时")
                 if not kernel32.GetOverlappedResult(
-                        self.handle, ctypes.byref(ov), ctypes.byref(written),
-                        False):
-                    raise HidError("HID 写入失败（Windows 错误 %d）"
-                                   % ctypes.get_last_error())
+                    self.handle, ctypes.byref(ov), ctypes.byref(written), False
+                ):
+                    raise HidError("HID 写入失败（Windows 错误 %d）" % ctypes.get_last_error())
             if written.value != len(data):
-                raise HidError("HID 写入不完整：%d/%d"
-                               % (written.value, len(data)))
+                raise HidError("HID 写入不完整：%d/%d" % (written.value, len(data)))
         finally:
             kernel32.CloseHandle(ov.hEvent)
 
@@ -386,18 +416,17 @@ class WindowsRawChannel(RawChannel):
             raise HidError("CreateEventW 失败")
         got = wintypes.DWORD()
         try:
-            ok = kernel32.ReadFile(self.handle, buf, read_len,
-                                   ctypes.byref(got), ctypes.byref(ov))
+            ok = kernel32.ReadFile(self.handle, buf, read_len, ctypes.byref(got), ctypes.byref(ov))
             if not ok:
                 if ctypes.get_last_error() != ERROR_IO_PENDING:
                     return b""
                 if not _wait_overlapped(self.handle, ov, timeout_ms):
                     return b""
                 if not kernel32.GetOverlappedResult(
-                        self.handle, ctypes.byref(ov), ctypes.byref(got),
-                        False):
+                    self.handle, ctypes.byref(ov), ctypes.byref(got), False
+                ):
                     return b""
-            data = buf.raw[:got.value]
+            data = buf.raw[: got.value]
         finally:
             kernel32.CloseHandle(ov.hEvent)
 

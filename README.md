@@ -419,17 +419,16 @@ for dev in api.list_devices():
 
 # 2. 找上传通道（同时确定型号）
 target = api.find_screen_target("auto")
-print(target.mode, target.profile.key, target.ctrl.path,
-      target.bulk.path if target.bulk else None)
+print(target.mode, target.profile.key, target.ctrl.path, target.bulk.path if target.bulk else None)
 
 # 3. 上传图片（profile=None 表示自动识别型号）
 result = api.upload_screen(
     "animation.gif",
     mode="auto",
     slot=1,
-    delay=None,          # None = 使用 GIF 自带延迟
+    delay=None,  # None = 使用 GIF 自带延迟
     stretch=False,
-    profile=None,        # 也可以传 profiles.load_profile_file("my.json")
+    profile=None,  # 也可以传 profiles.load_profile_file("my.json")
     progress=lambda stage, done, total: print(stage, done, total),
 )
 print(result.mode, result.frames, result.units, result.seconds)
@@ -440,11 +439,10 @@ result = api.upload_buffer(data, frames, delays, mode="auto", slot=1)
 
 # 3c. 自定义型号（不修改代码）
 from ganss_open_driver import profiles
+
 prof = profiles.load_profile_file("my-keyboard.json")
-data, frames, delays = api.build_payload_from_image("animation.gif",
-                                                     profile=prof)
-result = api.upload_buffer(data, frames, delays, mode="auto", slot=1,
-                           profile=prof)
+data, frames, delays = api.build_payload_from_image("animation.gif", profile=prof)
+result = api.upload_buffer(data, frames, delays, mode="auto", slot=1, profile=prof)
 
 # 4. 发送底层命令
 dev = api.pick_device(path="/dev/hidraw10")

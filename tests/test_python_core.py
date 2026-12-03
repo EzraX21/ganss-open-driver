@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """Python 核心层的回归测试（不需要真实键盘）。
 
 覆盖：
@@ -30,8 +29,9 @@ from ganss_open_driver import api, profiles, protocol  # noqa: E402
 from ganss_open_driver.hid import DeviceInfo  # noqa: E402
 
 
-def make_device(vid, pid, interface, usage_page, report_in, report_out,
-                report_feat, product, path=None):
+def make_device(
+    vid, pid, interface, usage_page, report_in, report_out, report_feat, product, path=None
+):
     return DeviceInfo(
         path=path or "/dev/hidraw%d" % interface,
         vid=vid,
@@ -49,14 +49,10 @@ def make_device(vid, pid, interface, usage_page, report_in, report_out,
 def usb_devices():
     """一组接近真机的有线 + 2.4G 接口。"""
     return [
-        make_device(0x05AC, 0x024F, 3, 0xFF13, 64, 64, 64,
-                    "SONiX GS3108T-PRO", "/dev/hidraw10"),
-        make_device(0x05AC, 0x024F, 2, 0xFF68, 64, 4096, 0,
-                    "SONiX GS3108T-PRO", "/dev/hidraw9"),
-        make_device(0x05AC, 0x024F, 3, 0xFF60, 32, 32, 0,
-                    "GS3108T-PRO 2.4G", "/dev/hidraw5"),
-        make_device(0x32C2, 0x0066, 0, 0x0001, 6, 1, 0,
-                    "2.4G Wireless", "/dev/hidraw0"),
+        make_device(0x05AC, 0x024F, 3, 0xFF13, 64, 64, 64, "SONiX GS3108T-PRO", "/dev/hidraw10"),
+        make_device(0x05AC, 0x024F, 2, 0xFF68, 64, 4096, 0, "SONiX GS3108T-PRO", "/dev/hidraw9"),
+        make_device(0x05AC, 0x024F, 3, 0xFF60, 32, 32, 0, "GS3108T-PRO 2.4G", "/dev/hidraw5"),
+        make_device(0x32C2, 0x0066, 0, 0x0001, 6, 1, 0, "2.4G Wireless", "/dev/hidraw0"),
     ]
 
 
@@ -81,23 +77,23 @@ class ProfileTests(unittest.TestCase):
         self.assertIn((0x32C2, 0x0066), prof.vidpids)
         self.assertIs(profiles.for_vidpid(0x32C2, 0x0066), prof)
         self.assertEqual(profiles.device_name(0x32C2, 0x0066), "2.4G 接收器")
-        self.assertEqual(profiles.device_name(0x05AC, 0x024F),
-                         "GANSS GS3108T-PRO")
+        self.assertEqual(profiles.device_name(0x05AC, 0x024F), "GANSS GS3108T-PRO")
 
     def test_for_device_product_disambiguation(self):
         first = profiles.DeviceProfile(
-            key="MODEL-A", name="Model A", usb=(0x05AC, 0x024F),
-            product_names=("MODEL-A",))
+            key="MODEL-A", name="Model A", usb=(0x05AC, 0x024F), product_names=("MODEL-A",)
+        )
         second = profiles.DeviceProfile(
-            key="MODEL-B", name="Model B", usb=(0x05AC, 0x024F),
-            product_names=("MODEL-B",))
-        device = make_device(0x05AC, 0x024F, 0, 0xFF00, 0, 0, 0,
-                             "SONiX MODEL-B")
+            key="MODEL-B", name="Model B", usb=(0x05AC, 0x024F), product_names=("MODEL-B",)
+        )
+        device = make_device(0x05AC, 0x024F, 0, 0xFF00, 0, 0, 0, "SONiX MODEL-B")
         with mock.patch.object(profiles, "BUILTIN_PROFILES", (first, second)):
             self.assertIs(profiles.for_device(device), second)
         with mock.patch.object(profiles, "BUILTIN_PROFILES", (first, second)):
-            self.assertIs(profiles.for_device(make_device(
-                0x05AC, 0x024F, 0, 0xFF00, 0, 0, 0, "unknown")), first)
+            self.assertIs(
+                profiles.for_device(make_device(0x05AC, 0x024F, 0, 0xFF00, 0, 0, 0, "unknown")),
+                first,
+            )
 
     def test_custom_profile_file(self):
         data = {
@@ -134,8 +130,7 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             profiles.DeviceProfile(key="x", name="x", max_frames=300)
         with self.assertRaises(ValueError):
-            profiles.DeviceProfile(key="x", name="x", head=0x20,
-                                   max_frames=108)
+            profiles.DeviceProfile(key="x", name="x", head=0x20, max_frames=108)
         with self.assertRaises(ValueError):
             profiles.DeviceProfile(key="x", name="x", screen_width=0)
         with self.assertRaises(ValueError):
@@ -155,22 +150,22 @@ class ProtocolTests(unittest.TestCase):
     def test_build_default_buffer(self):
         frame_a = bytes(240 * 135 * 3)
         frame_b = bytes(240 * 135 * 3)
-        data, frames = protocol.build_screen_buffer(
-            [frame_a, frame_b], [100, 50])
+        data, frames = protocol.build_screen_buffer([frame_a, frame_b], [100, 50])
         self.assertEqual(frames, 2)
         self.assertEqual(len(data), 0x100 + 2 * 64800)
         self.assertEqual(data[0], 2)
-        self.assertEqual(data[1], 50)   # 100 ms / 2
-        self.assertEqual(data[2], 25)   # 50 ms / 2
+        self.assertEqual(data[1], 50)  # 100 ms / 2
+        self.assertEqual(data[2], 25)  # 50 ms / 2
         self.assertEqual(data[0x100:0x104], b"\x00\x00\x00\x00")
 
     def test_build_custom_profile_and_truncate(self):
         prof = profiles.DeviceProfile(
-            key="SMALL", name="Small", screen_width=8, screen_height=4,
-            max_frames=3, head=0x10)
+            key="SMALL", name="Small", screen_width=8, screen_height=4, max_frames=3, head=0x10
+        )
         frame = bytes([255, 0, 0]) * (8 * 4)
         data, frames = protocol.build_screen_buffer(
-            [frame, frame, frame, frame], [10, 20, 30, 40], profile=prof)
+            [frame, frame, frame, frame], [10, 20, 30, 40], profile=prof
+        )
         self.assertEqual(frames, 3)
         self.assertEqual(len(data), 0x10 + 3 * 8 * 4 * 2)
         self.assertEqual(data[0], 3)
@@ -178,8 +173,8 @@ class ProtocolTests(unittest.TestCase):
 
     def test_build_rejects_wrong_frame_size(self):
         prof = profiles.DeviceProfile(
-            key="SMALL", name="Small", screen_width=8, screen_height=4,
-            max_frames=3, head=0x10)
+            key="SMALL", name="Small", screen_width=8, screen_height=4, max_frames=3, head=0x10
+        )
         with self.assertRaises(ValueError):
             protocol.build_screen_buffer([bytes(10)], [100], profile=prof)
         with self.assertRaises(ValueError):
@@ -187,8 +182,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_validate_screen_buffer(self):
         prof = profiles.default_profile()
-        data, frames = protocol.build_screen_buffer(
-            [bytes(240 * 135 * 3)], [100])
+        data, frames = protocol.build_screen_buffer([bytes(240 * 135 * 3)], [100])
         protocol.validate_screen_buffer(data, frames, prof)
         with self.assertRaises(ValueError):
             protocol.validate_screen_buffer(data[:-1], frames, prof)
@@ -198,8 +192,7 @@ class ProtocolTests(unittest.TestCase):
 
 class TargetTests(unittest.TestCase):
     def setUp(self):
-        self._patch = mock.patch.object(api.hid, "enumerate_devices",
-                                        return_value=usb_devices())
+        self._patch = mock.patch.object(api.hid, "enumerate_devices", return_value=usb_devices())
         self._patch.start()
         self.addCleanup(self._patch.stop)
 
@@ -219,15 +212,20 @@ class TargetTests(unittest.TestCase):
 
     def test_profile_filter(self):
         wanted = profiles.DeviceProfile(
-            key="WANTED", name="Wanted", usb=(0x1111, 0x2222),
-            screen_width=160, screen_height=96, max_frames=30, head=0x80)
+            key="WANTED",
+            name="Wanted",
+            usb=(0x1111, 0x2222),
+            screen_width=160,
+            screen_height=96,
+            max_frames=30,
+            head=0x80,
+        )
         devices = [
             make_device(0x1111, 0x2222, 3, 0xFF13, 64, 64, 64, "WANTED"),
             make_device(0x1111, 0x2222, 2, 0xFF68, 64, 4096, 0, "WANTED"),
             make_device(0x05AC, 0x024F, 3, 0xFF13, 64, 64, 64, "OTHER"),
         ]
-        with mock.patch.object(api.hid, "enumerate_devices",
-                               return_value=devices):
+        with mock.patch.object(api.hid, "enumerate_devices", return_value=devices):
             target = api.find_screen_target("usb", profile=wanted)
         self.assertIs(target.profile, wanted)
         self.assertEqual(target.ctrl.vid, 0x1111)
@@ -238,15 +236,13 @@ class TargetTests(unittest.TestCase):
             make_device(0xDEAD, 0xBEEF, 3, 0xFF13, 64, 64, 64, "UNKNOWN"),
             make_device(0xDEAD, 0xBEEF, 2, 0xFF68, 64, 4096, 0, "UNKNOWN"),
         ]
-        with mock.patch.object(api.hid, "enumerate_devices",
-                               return_value=devices):
+        with mock.patch.object(api.hid, "enumerate_devices", return_value=devices):
             target = api.find_screen_target("auto")
         self.assertEqual(target.mode, "usb")
         self.assertEqual(target.profile, profiles.default_profile())
 
     def test_not_found(self):
-        with mock.patch.object(api.hid, "enumerate_devices",
-                               return_value=[]):
+        with mock.patch.object(api.hid, "enumerate_devices", return_value=[]):
             with self.assertRaises(api.DeviceNotFound):
                 api.find_screen_target("auto")
             with self.assertRaises(api.DeviceNotFound):
@@ -256,10 +252,15 @@ class TargetTests(unittest.TestCase):
 
     def test_upload_screen_uses_detected_profile(self):
         custom = profiles.DeviceProfile(
-            key="CUSTOM", name="Custom", usb=(0x1111, 0x2222),
-            screen_width=160, screen_height=96, max_frames=30, head=0x80)
-        target = api.ScreenTarget(
-            "usb", usb_devices()[0], usb_devices()[1], custom)
+            key="CUSTOM",
+            name="Custom",
+            usb=(0x1111, 0x2222),
+            screen_width=160,
+            screen_height=96,
+            max_frames=30,
+            head=0x80,
+        )
+        target = api.ScreenTarget("usb", usb_devices()[0], usb_devices()[1], custom)
         seen = {}
 
         def fake_build(image, **kwargs):
@@ -269,15 +270,22 @@ class TargetTests(unittest.TestCase):
         def fake_upload(target_arg, data, frames, delays, **kwargs):
             seen["target"] = target_arg
             return api.UploadResult(
-                mode=target_arg.mode, frames=frames, delays=delays,
-                data_len=len(data), slot=kwargs["slot"], seconds=0.0,
-                units=1, unit_name="块", profile=target_arg.profile)
+                mode=target_arg.mode,
+                frames=frames,
+                delays=delays,
+                data_len=len(data),
+                slot=kwargs["slot"],
+                seconds=0.0,
+                units=1,
+                unit_name="块",
+                profile=target_arg.profile,
+            )
 
-        with mock.patch.object(api, "find_screen_target", return_value=target), \
-                mock.patch.object(api, "build_payload_from_image",
-                                  side_effect=fake_build), \
-                mock.patch.object(api, "_upload_to_target",
-                                  side_effect=fake_upload):
+        with (
+            mock.patch.object(api, "find_screen_target", return_value=target),
+            mock.patch.object(api, "build_payload_from_image", side_effect=fake_build),
+            mock.patch.object(api, "_upload_to_target", side_effect=fake_upload),
+        ):
             result = api.upload_screen("x.png", slot=1)
         self.assertIs(seen["profile"], custom)
         self.assertIs(seen["target"], target)
@@ -285,12 +293,16 @@ class TargetTests(unittest.TestCase):
 
     def test_upload_buffer_profile_mismatch(self):
         custom = profiles.DeviceProfile(
-            key="CUSTOM", name="Custom", usb=(0x1111, 0x2222),
-            screen_width=160, screen_height=96, max_frames=30, head=0x80)
-        target = api.ScreenTarget(
-            "usb", usb_devices()[0], usb_devices()[1], custom)
-        data, frames = protocol.build_screen_buffer(
-            [bytes(240 * 135 * 3)], [100])
+            key="CUSTOM",
+            name="Custom",
+            usb=(0x1111, 0x2222),
+            screen_width=160,
+            screen_height=96,
+            max_frames=30,
+            head=0x80,
+        )
+        target = api.ScreenTarget("usb", usb_devices()[0], usb_devices()[1], custom)
+        data, frames = protocol.build_screen_buffer([bytes(240 * 135 * 3)], [100])
         with self.assertRaises(ValueError):
             api.upload_buffer(data, frames, [100], target=target)
 
@@ -299,11 +311,11 @@ class UdevTests(unittest.TestCase):
     def test_generated_rules_match_repository_file(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         path = os.path.join(root, "99-ganss-open-driver.rules")
-        with open(path, "r", encoding="utf-8") as fh:
-            actual = [line for line in fh.read().splitlines()
-                      if line.startswith("SUBSYSTEM==")]
-        expected = [line for line in api.udev_rules().splitlines()
-                    if line.startswith("SUBSYSTEM==")]
+        with open(path, encoding="utf-8") as fh:
+            actual = [line for line in fh.read().splitlines() if line.startswith("SUBSYSTEM==")]
+        expected = [
+            line for line in api.udev_rules().splitlines() if line.startswith("SUBSYSTEM==")
+        ]
         self.assertEqual(actual, expected)
         self.assertIn('ATTRS{idVendor}=="05ac"', "\n".join(actual))
         self.assertIn('ATTRS{idVendor}=="32c2"', "\n".join(actual))
@@ -317,6 +329,7 @@ class UdevTests(unittest.TestCase):
 class CliTests(unittest.TestCase):
     def test_lcd_upload_defaults(self):
         from ganss_open_driver.ui import build_parser
+
         args = build_parser().parse_args(["lcd-upload", "x.gif"])
         self.assertIsNone(args.max_frames)
         self.assertIsNone(args.profile)
@@ -324,18 +337,20 @@ class CliTests(unittest.TestCase):
 
     def test_list_all_and_profile(self):
         from ganss_open_driver.ui import build_parser
-        args = build_parser().parse_args(["list", "--all", "--profile",
-                                          "GS3108T-PRO"])
+
+        args = build_parser().parse_args(["list", "--all", "--profile", "GS3108T-PRO"])
         self.assertTrue(args.all)
         self.assertEqual(args.profile, "GS3108T-PRO")
 
     def test_profiles_command(self):
         from ganss_open_driver.ui import build_parser, cmd_profiles
+
         args = build_parser().parse_args(["profiles"])
         self.assertIs(args.func, cmd_profiles)
 
     def test_udev_group(self):
         from ganss_open_driver.ui import build_parser
+
         args = build_parser().parse_args(["udev", "--group", "users"])
         self.assertEqual(args.group, "users")
 

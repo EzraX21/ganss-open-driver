@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """命令行与交互式终端界面。
 
 两种用法：
@@ -20,10 +19,10 @@ from . import __version__, api, hid, profiles, protocol
 from .api import DeviceNotFound, UploadError
 from .images import ImageError
 
-
 # --------------------------------------------------------------------------
 # 输出辅助
 # --------------------------------------------------------------------------
+
 
 def _print_header() -> None:
     print("=" * 62)
@@ -43,8 +42,7 @@ def _profile_choices() -> list[str]:
 def _current_mode() -> str:
     try:
         target = api.find_screen_target("auto")
-        return "当前连接：%s（%s）" % (
-            _mode_text(target.mode), target.profile.key)
+        return "当前连接：%s（%s）" % (_mode_text(target.mode), target.profile.key)
     except DeviceNotFound:
         return "当前连接：未检测到可用通道"
 
@@ -67,7 +65,8 @@ def _progress_printer(label: str = ""):
         bar = "#" * filled + "-" * (width - filled)
         sys.stdout.write(
             "\r  %s[%s] %5.1f%%  %d/%d  %.1f/s  剩余 %.0fs   "
-            % (label, bar, pct, done, total, speed, eta))
+            % (label, bar, pct, done, total, speed, eta)
+        )
         sys.stdout.flush()
 
     def finish() -> None:
@@ -80,6 +79,7 @@ def _progress_printer(label: str = ""):
 # --------------------------------------------------------------------------
 # 命令行子命令
 # --------------------------------------------------------------------------
+
 
 def _resolve_arg_profile(args):
     key = getattr(args, "profile", None)
@@ -105,17 +105,28 @@ def cmd_list(args) -> int:
         print("请确认键盘已连接，或运行 `ganss-open-driver.py udev` 查看权限规则。")
         return 1
 
-    print("%-6s %-6s %-4s %-10s %-12s %-14s %-24s %s" % (
-        "VID", "PID", "IF", "USAGE", "REPORT", "PROFILE", "PRODUCT", "PATH"))
+    print(
+        "%-6s %-6s %-4s %-10s %-12s %-14s %-24s %s"
+        % ("VID", "PID", "IF", "USAGE", "REPORT", "PROFILE", "PRODUCT", "PATH")
+    )
     print("-" * 132)
     for dev in devices:
-        sizes = "I%d/O%d/F%d" % (dev.report_in, dev.report_out,
-                                 dev.report_feat)
+        sizes = "I%d/O%d/F%d" % (dev.report_in, dev.report_out, dev.report_feat)
         prof = profiles.for_device(dev)
-        print("%04x   %04x   %-4d %04x:%-4x %-12s %-14s %-24s %s" % (
-            dev.vid, dev.pid, dev.interface, dev.usage_page, dev.usage,
-            sizes, prof.key if prof else "-",
-            api.device_name(dev)[:24], dev.path))
+        print(
+            "%04x   %04x   %-4d %04x:%-4x %-12s %-14s %-24s %s"
+            % (
+                dev.vid,
+                dev.pid,
+                dev.interface,
+                dev.usage_page,
+                dev.usage,
+                sizes,
+                prof.key if prof else "-",
+                api.device_name(dev)[:24],
+                dev.path,
+            )
+        )
         perm = api.node_permissions(dev.path)
         if perm:
             print("       %s" % perm)
@@ -128,8 +139,7 @@ def cmd_probe(args) -> int:
     except ValueError as exc:
         print(exc)
         return 1
-    devices = api.list_devices(only_known=not getattr(args, "all", False)
-                               and profile is None)
+    devices = api.list_devices(only_known=not getattr(args, "all", False) and profile is None)
     if profile is not None:
         devices = [d for d in devices if profile.matches(d)]
     if args.iface is not None:
@@ -154,7 +164,7 @@ def cmd_probe(args) -> int:
                 print("   [OK] 该接口有应答")
             else:
                 print("   [--] 有数据但状态不是 01")
-        except Exception as exc:            # noqa: BLE001 - 逐接口诊断
+        except Exception as exc:  # noqa: BLE001 - 逐接口诊断
             print("   [!!] %s" % exc)
         print()
     print("可用控制通道：%d 个" % ok_count)
@@ -178,7 +188,7 @@ def cmd_raw(args) -> int:
             return 0
         try:
             resp = ch.get_payload(args.timeout)
-        except Exception as exc:            # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             print("读取失败: %s" % exc)
             return 1
         print("<- " + protocol.hexdump(resp))
@@ -206,14 +216,13 @@ def cmd_init(args) -> int:
         for opcode, params, desc in INIT_STEPS:
             print("\n[%02x] %s" % (opcode, desc))
             try:
-                ok, req, resp = hid.send_command(
-                    ch, opcode, params, timeout=args.timeout)
+                ok, req, resp = hid.send_command(ch, opcode, params, timeout=args.timeout)
                 print("  -> " + protocol.hexdump(req))
                 print("  <- " + protocol.hexdump(resp))
                 print("  %s" % protocol.describe_response(resp))
                 if not ok:
                     print("  [--] 状态不是 01")
-            except Exception as exc:        # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 print("  失败: %s" % exc)
             time.sleep(0.05)
     return 0
@@ -230,8 +239,12 @@ def cmd_lcd_upload(args) -> int:
         profile = requested or profiles.default_profile()
         try:
             data, frames, delays = api.build_payload_from_image(
-                args.image, delay=args.delay, max_frames=args.max_frames,
-                stretch=args.stretch, profile=profile)
+                args.image,
+                delay=args.delay,
+                max_frames=args.max_frames,
+                stretch=args.stretch,
+                profile=profile,
+            )
         except (ImageError, ValueError) as exc:
             print("图片处理失败：%s" % exc)
             return 1
@@ -251,8 +264,12 @@ def cmd_lcd_upload(args) -> int:
 
     try:
         data, frames, delays = api.build_payload_from_image(
-            args.image, delay=args.delay, max_frames=args.max_frames,
-            stretch=args.stretch, profile=target.profile)
+            args.image,
+            delay=args.delay,
+            max_frames=args.max_frames,
+            stretch=args.stretch,
+            profile=target.profile,
+        )
     except (ImageError, ValueError) as exc:
         print("图片处理失败：%s" % exc)
         return 1
@@ -266,19 +283,27 @@ def cmd_lcd_upload(args) -> int:
     cb, finish = _progress_printer()
     try:
         result = api.upload_buffer(
-            data, frames, delays, mode=args.mode, slot=args.slot,
-            verify=not args.no_verify, progress=cb, save=args.save,
-            profile=target.profile, target=target)
-    except (DeviceNotFound, UploadError, hid.HidError, OSError,
-            ValueError) as exc:
+            data,
+            frames,
+            delays,
+            mode=args.mode,
+            slot=args.slot,
+            verify=not args.no_verify,
+            progress=cb,
+            save=args.save,
+            profile=target.profile,
+            target=target,
+        )
+    except (DeviceNotFound, UploadError, hid.HidError, OSError, ValueError) as exc:
         finish()
         print("上传失败：%s" % exc)
         return 1
     finish()
 
-    print("完成：%s 模式，%d %s，用时 %.1f 秒，槽位 %d。" % (
-        _mode_text(result.mode), result.units, result.unit_name,
-        result.seconds, result.slot))
+    print(
+        "完成：%s 模式，%d %s，用时 %.1f 秒，槽位 %d。"
+        % (_mode_text(result.mode), result.units, result.unit_name, result.seconds, result.slot)
+    )
     if args.save:
         print("已保存 RGB565 缓冲区：%s" % args.save)
     sample = api.official_sample()
@@ -289,28 +314,44 @@ def cmd_lcd_upload(args) -> int:
 
 
 def _print_payload(profile, image, data, frames, delays) -> None:
-    print("型号：%s（%s，最多 %d 帧）" % (
-        profile.key, profile.screen_text(), profile.max_frames))
+    print("型号：%s（%s，最多 %d 帧）" % (profile.key, profile.screen_text(), profile.max_frames))
     print("图片：%s" % image)
-    print("帧数：%d，延迟：%d..%d ms，缓冲区：%d 字节" % (
-        frames, min(delays), max(delays), len(data)))
+    print(
+        "帧数：%d，延迟：%d..%d ms，缓冲区：%d 字节" % (frames, min(delays), max(delays), len(data))
+    )
 
 
 def cmd_profiles(_args=None) -> int:
-    print("%-14s %-26s %-11s %-11s %-11s %-9s %s" % (
-        "KEY", "NAME", "USB", "2.4G", "RECEIVER", "SCREEN", "MAX FRAMES"))
+    print(
+        "%-14s %-26s %-11s %-11s %-11s %-9s %s"
+        % ("KEY", "NAME", "USB", "2.4G", "RECEIVER", "SCREEN", "MAX FRAMES")
+    )
     print("-" * 104)
     for prof in profiles.all_profiles():
+
         def vp(value):
             return "%04x:%04x" % value if value else "-"
-        print("%-14s %-26s %-11s %-11s %-11s %-9s %d" % (
-            prof.key, prof.name, vp(prof.usb), vp(prof.wireless),
-            vp(prof.receiver), prof.screen_text(), prof.max_frames))
+
+        print(
+            "%-14s %-26s %-11s %-11s %-11s %-9s %d"
+            % (
+                prof.key,
+                prof.name,
+                vp(prof.usb),
+                vp(prof.wireless),
+                vp(prof.receiver),
+                prof.screen_text(),
+                prof.max_frames,
+            )
+        )
     print()
-    print("自定义型号：python3 ganss-open-driver.py lcd-upload 图片.gif "
-          "--profile @my-keyboard.json")
-    print("格式：key / name / usb / wireless / receiver / screen_width / "
-          "screen_height / max_frames / head")
+    print(
+        "自定义型号：python3 ganss-open-driver.py lcd-upload 图片.gif --profile @my-keyboard.json"
+    )
+    print(
+        "格式：key / name / usb / wireless / receiver / screen_width / "
+        "screen_height / max_frames / head"
+    )
     return 0
 
 
@@ -323,13 +364,14 @@ def cmd_udev(args) -> int:
 # 交互界面
 # --------------------------------------------------------------------------
 
+
 def _ask(prompt: str, default: str = "") -> str:
     suffix = " [%s]" % default if default else ""
     try:
         text = input("  %s%s: " % (prompt, suffix)).strip()
     except (EOFError, KeyboardInterrupt):
         print()
-        raise SystemExit(0)
+        raise SystemExit(0) from None
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
         text = text[1:-1]
     return text or default
@@ -354,7 +396,7 @@ def _pause() -> None:
         input("\n  按回车返回菜单…")
     except (EOFError, KeyboardInterrupt):
         print()
-        raise SystemExit(0)
+        raise SystemExit(0) from None
 
 
 def _menu_upload() -> None:
@@ -402,17 +444,24 @@ def _menu_upload() -> None:
 
     try:
         data, frames, delays = api.build_payload_from_image(
-            path, delay=delay, max_frames=target.profile.max_frames,
-            stretch=stretch, profile=target.profile)
+            path,
+            delay=delay,
+            max_frames=target.profile.max_frames,
+            stretch=stretch,
+            profile=target.profile,
+        )
     except (ImageError, ValueError) as exc:
         print("  图片处理失败：%s" % exc)
         return
 
-    print("\n  型号：%s（%s，最多 %d 帧）" % (
-        target.profile.key, target.profile.screen_text(),
-        target.profile.max_frames))
-    print("  帧数：%d，延迟：%d..%d ms，缓冲区：%d 字节"
-          % (frames, min(delays), max(delays), len(data)))
+    print(
+        "\n  型号：%s（%s，最多 %d 帧）"
+        % (target.profile.key, target.profile.screen_text(), target.profile.max_frames)
+    )
+    print(
+        "  帧数：%d，延迟：%d..%d ms，缓冲区：%d 字节"
+        % (frames, min(delays), max(delays), len(data))
+    )
     print("  通道：%s" % _mode_text(target.mode))
     print("    控制/流式：%s" % target.ctrl.path)
     if target.bulk:
@@ -423,16 +472,21 @@ def _menu_upload() -> None:
     cb, finish = _progress_printer()
     try:
         result = api.upload_buffer(
-            data, frames, delays, mode=mode_text, slot=slot, progress=cb,
-            profile=target.profile, target=target)
-    except (DeviceNotFound, UploadError, hid.HidError, OSError,
-            ValueError) as exc:
+            data,
+            frames,
+            delays,
+            mode=mode_text,
+            slot=slot,
+            progress=cb,
+            profile=target.profile,
+            target=target,
+        )
+    except (DeviceNotFound, UploadError, hid.HidError, OSError, ValueError) as exc:
         finish()
         print("  上传失败：%s" % exc)
         return
     finish()
-    print("  完成：%d %s，用时 %.1f 秒。"
-          % (result.units, result.unit_name, result.seconds))
+    print("  完成：%d %s，用时 %.1f 秒。" % (result.units, result.unit_name, result.seconds))
 
 
 def _menu_probe() -> None:
@@ -447,7 +501,7 @@ def _menu_probe() -> None:
             ok, _, resp = api.probe(dev, 0x18, timeout=1.0)
             print("    <- %s" % protocol.describe_response(resp))
             print("    %s" % ("[OK] 有应答" if ok else "[--] 状态不是 01"))
-        except Exception as exc:            # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             print("    [!!] %s" % exc)
 
 
@@ -468,8 +522,7 @@ def _menu_rollback() -> None:
     cb, finish = _progress_printer()
     try:
         result = api.upload_screen(path, mode="auto", slot=1, progress=cb)
-    except (DeviceNotFound, UploadError, hid.HidError, OSError,
-            ImageError) as exc:
+    except (DeviceNotFound, UploadError, hid.HidError, OSError, ImageError) as exc:
         finish()
         print("  回滚失败：%s" % exc)
         return
@@ -526,39 +579,32 @@ def run_interactive() -> int:
 # 入口
 # --------------------------------------------------------------------------
 
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        prog="ganss-open-driver.py",
-        description="GANSS 带屏键盘的屏幕工具（不刷固件）")
-    ap.add_argument("-V", "--version", action="version",
-                    version="%(prog)s " + __version__)
+        prog="ganss-open-driver.py", description="GANSS 带屏键盘的屏幕工具（不刷固件）"
+    )
+    ap.add_argument("-V", "--version", action="version", version="%(prog)s " + __version__)
     sub = ap.add_subparsers(dest="cmd")
 
     p = sub.add_parser("list", help="列出设备与接口")
-    p.add_argument("--all", action="store_true",
-                   help="列出全部 HID 接口（默认只列已知型号）")
-    p.add_argument("--profile", default=None,
-                   help="只看指定型号的 VID/PID（支持 @型号.json）")
+    p.add_argument("--all", action="store_true", help="列出全部 HID 接口（默认只列已知型号）")
+    p.add_argument("--profile", default=None, help="只看指定型号的 VID/PID（支持 @型号.json）")
     p.set_defaults(func=cmd_list)
 
-    sub.add_parser("tui", help="进入交互式菜单").set_defaults(
-        func=lambda _a: run_interactive())
+    sub.add_parser("tui", help="进入交互式菜单").set_defaults(func=lambda _a: run_interactive())
 
     p = sub.add_parser("probe", help="发送只读查询 04 18，找出控制通道")
     p.add_argument("--iface", type=int, default=None, help="只探测指定接口号")
-    p.add_argument("--all", action="store_true",
-                   help="同时探测未知 VID/PID 的接口")
-    p.add_argument("--profile", default=None,
-                   help="只探测指定型号的 VID/PID（支持 @型号.json）")
+    p.add_argument("--all", action="store_true", help="同时探测未知 VID/PID 的接口")
+    p.add_argument("--profile", default=None, help="只探测指定型号的 VID/PID（支持 @型号.json）")
     p.add_argument("--timeout", type=float, default=1.0, help="读取超时（秒）")
     p.set_defaults(func=cmd_probe)
 
     p = sub.add_parser("init", help="执行初始化/握手序列")
     p.add_argument("--iface", type=int, default=None)
-    p.add_argument("--path", default=None,
-                   help="直接指定设备路径，如 /dev/hidraw10")
-    p.add_argument("--profile", default=None,
-                   help="只在该型号的 VID/PID 里选设备")
+    p.add_argument("--path", default=None, help="直接指定设备路径，如 /dev/hidraw10")
+    p.add_argument("--profile", default=None, help="只在该型号的 VID/PID 里选设备")
     p.add_argument("--timeout", type=float, default=1.0)
     p.set_defaults(func=cmd_init)
 
@@ -566,10 +612,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("opcode", type=lambda s: int(s, 0), help="如 0x18")
     p.add_argument("params", nargs="?", default="", help="如 '00 01 02'")
     p.add_argument("--iface", type=int, default=None)
-    p.add_argument("--path", default=None,
-                   help="直接指定设备路径，如 /dev/hidraw10")
-    p.add_argument("--profile", default=None,
-                   help="只在该型号的 VID/PID 里选设备")
+    p.add_argument("--path", default=None, help="直接指定设备路径，如 /dev/hidraw10")
+    p.add_argument("--profile", default=None, help="只在该型号的 VID/PID 里选设备")
     p.add_argument("--timeout", type=float, default=1.0)
     p.add_argument("--no-read", action="store_true", help="只发送不读取")
     p.set_defaults(func=cmd_raw)
@@ -577,30 +621,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("lcd-upload", help="把 GIF/PNG 上传到 TFT 屏幕")
     p.add_argument("image", help="图片路径")
     p.add_argument("--mode", choices=["auto", "usb", "2.4g"], default="auto")
-    p.add_argument("--profile", default=None,
-                   help="型号（默认 %s）；可选：%s"
-                        % (profiles.default_profile().key,
-                           "、".join(_profile_choices())))
+    p.add_argument(
+        "--profile",
+        default=None,
+        help="型号（默认 %s）；可选：%s"
+        % (profiles.default_profile().key, "、".join(_profile_choices())),
+    )
     p.add_argument("--slot", type=int, default=1, help="屏幕槽位（默认 1）")
-    p.add_argument("--delay", type=int, default=None,
-                   help="统一帧延迟（毫秒），默认使用 GIF 自带")
-    p.add_argument("--max-frames", type=int, default=None,
-                   help="最大帧数（默认按型号，如 108）")
-    p.add_argument("--stretch", action="store_true",
-                   help="拉伸铺满（默认保持比例加黑边）")
-    p.add_argument("--no-verify", action="store_true",
-                   help="2.4G 模式不校验设备回显")
+    p.add_argument("--delay", type=int, default=None, help="统一帧延迟（毫秒），默认使用 GIF 自带")
+    p.add_argument("--max-frames", type=int, default=None, help="最大帧数（默认按型号，如 108）")
+    p.add_argument("--stretch", action="store_true", help="拉伸铺满（默认保持比例加黑边）")
+    p.add_argument("--no-verify", action="store_true", help="2.4G 模式不校验设备回显")
     p.add_argument("--dry-run", action="store_true", help="只生成数据不上传")
     p.add_argument("--save", metavar="FILE", help="保存生成的缓冲区")
     p.set_defaults(func=cmd_lcd_upload)
 
     p = sub.add_parser("udev", help="打印 udev 规则")
-    p.add_argument("--group", default="wheel",
-                   help="规则里的 GROUP（默认 wheel）")
+    p.add_argument("--group", default="wheel", help="规则里的 GROUP（默认 wheel）")
     p.set_defaults(func=cmd_udev)
 
-    sub.add_parser("profiles", help="列出支持的型号").set_defaults(
-        func=cmd_profiles)
+    sub.add_parser("profiles", help="列出支持的型号").set_defaults(func=cmd_profiles)
     return ap
 
 
