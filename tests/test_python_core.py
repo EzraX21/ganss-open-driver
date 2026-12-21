@@ -25,7 +25,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from ganss_open_driver import api, lighting, profiles, protocol  # noqa: E402
+from ganss_open_driver import api, lighting, profiles, protocol, theme  # noqa: E402
 from ganss_open_driver.hid import DeviceInfo  # noqa: E402
 
 
@@ -779,7 +779,93 @@ class LightingTargetTests(unittest.TestCase):
         opener.assert_called_once_with("/dev/hidraw10")
 
 
+class ThemeColorTests(unittest.TestCase):
+    def test_reads_explicit_color_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "color.txt")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("#DA9180\n")
+            rgb, source = theme.read_theme_color(color_file=path)
+        self.assertEqual(rgb, (218, 145, 128))
+        self.assertEqual(source, path)
+
+    def test_default_color_file_takes_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            generated = os.path.join(tmp, "quickshell", "user", "generated")
+            os.makedirs(generated)
+            color_path = os.path.join(generated, "color.txt")
+            palette_path = os.path.join(generated, "colors.json")
+            with open(color_path, "w", encoding="utf-8") as fh:
+                fh.write("#112233")
+            with open(palette_path, "w", encoding="utf-8") as fh:
+                json.dump({"primary": "#ffb5a0"}, fh)
+            with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tmp}):
+                rgb, source = theme.read_theme_color()
+        self.assertEqual(rgb, (0x11, 0x22, 0x33))
+        self.assertEqual(source, color_path)
+
+    def test_palette_fallback_and_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            generated = os.path.join(tmp, "quickshell", "user", "generated")
+            os.makedirs(generated)
+            palette_path = os.path.join(generated, "colors.json")
+            with open(palette_path, "w", encoding="utf-8") as fh:
+                json.dump({"primary": "#ffb5a0", "tertiary": "#112233"}, fh)
+            with mock.patch.dict(os.environ, {"XDG_STATE_HOME": tmp}):
+                rgb, source = theme.read_theme_color()
+                self.assertEqual(rgb, (255, 181, 160))
+                self.assertEqual(source, palette_path)
+                with open(palette_path, "w", encoding="utf-8") as fh:
+                    json.dump({"tertiary": "#112233"}, fh)
+                rgb, _ = theme.read_theme_color()
+                self.assertEqual(rgb, (0x11, 0x22, 0x33))
+            with (
+                mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.path.join(tmp, "none")}),
+                self.assertRaises(FileNotFoundError),
+            ):
+                theme.read_theme_color()
+
+    def test_build_theme_effect(self):
+        effect = theme.build_theme_effect("#DA9180", brightness=4, speed=2, direction=1)
+        self.assertEqual(effect.mode, lighting.MODE_STATIC)
+        self.assertEqual(effect.rgb, (218, 145, 128))
+        self.assertEqual(effect.colorful, 0)
+        self.assertEqual(effect.brightness, 4)
+        self.assertEqual(effect.speed, 2)
+        self.assertEqual(effect.direction, 1)
+        defaults = theme.build_theme_effect("red")
+        self.assertEqual(defaults.brightness, lighting.DEFAULT_BRIGHTNESS)
+        self.assertEqual(defaults.speed, lighting.DEFAULT_SPEED)
+        self.assertEqual(defaults.direction, lighting.DEFAULT_DIRECTION)
+
+
 class LightingCliTests(unittest.TestCase):
+    def test_lighting_theme_cli(self):
+        from ganss_open_driver.ui import build_parser, cmd_lighting_theme
+
+        target = api.LightingTarget("2.4g", usb_devices()[2], profiles.default_profile())
+        with tempfile.TemporaryDirectory() as tmp:
+            color_path = os.path.join(tmp, "color.txt")
+            with open(color_path, "w", encoding="utf-8") as fh:
+                fh.write("#DA9180\n")
+            args = build_parser().parse_args(["lighting", "theme", "--color-file", color_path])
+            self.assertIs(args.func, cmd_lighting_theme)
+            with (
+                mock.patch.object(api, "find_lighting_target", return_value=target),
+                mock.patch.object(api, "set_light") as set_light,
+            ):
+                self.assertEqual(cmd_lighting_theme(args), 0)
+            sent = set_light.call_args.args[0]
+            self.assertEqual(sent.rgb, (218, 145, 128))
+            self.assertEqual(sent.mode, lighting.MODE_STATIC)
+            self.assertEqual(sent.colorful, 0)
+            dry_args = build_parser().parse_args(
+                ["lighting", "theme", "--color-file", color_path, "--dry-run"]
+            )
+            with mock.patch.object(api, "find_lighting_target") as finder:
+                self.assertEqual(cmd_lighting_theme(dry_args), 0)
+            finder.assert_not_called()
+
     def test_lighting_set_defaults(self):
         from ganss_open_driver.ui import build_parser, cmd_lighting_set
 

@@ -16,7 +16,7 @@ import os
 import sys
 import time
 
-from . import __version__, api, hid, lighting, profiles, protocol
+from . import __version__, api, hid, lighting, profiles, protocol, theme
 from .api import DeviceNotFound, UploadError
 from .images import ImageError
 
@@ -439,6 +439,48 @@ def cmd_lighting_set(args) -> int:
         for line in _effect_lines(effect):
             print("  " + line)
         print("  提示：旧协议无法读取键盘当前灯效，未指定的字段使用默认值。")
+    return 0
+
+
+def cmd_lighting_theme(args) -> int:
+    """lighting theme：读取桌面主题颜色并设为键盘静态单色灯效"""
+    try:
+        profile = _resolve_arg_profile(args)
+        rgb, source = theme.read_theme_color(args.color_file)
+        effect = theme.build_theme_effect(
+            rgb,
+            brightness=args.brightness,
+            speed=args.speed,
+            direction=args.direction,
+        )
+        effect.validate(profile)
+        target = None
+        if not args.dry_run:
+            target = api.find_lighting_target(args.mode, profile=profile)
+            api.set_light(effect, target=target)
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("设置主题颜色失败：%s" % exc)
+        return 1
+    color_text = lighting.format_rgb(effect.red, effect.green, effect.blue)
+    if args.json:
+        payload = effect.to_dict()
+        payload["source"] = source
+        if target is not None:
+            payload["target"] = target.mode
+            payload["device"] = target.dev.label()
+        payload["dry_run"] = bool(args.dry_run)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    if args.dry_run:
+        print("主题颜色：%s（来源：%s）" % (color_text, source))
+        print("  （dry-run，未写入键盘）")
+    else:
+        print(
+            "已按主题颜色 %s 设置键盘灯光（%s，%s）："
+            % (color_text, _mode_text(target.mode), target.dev.path)
+        )
+    for line in _effect_lines(effect):
+        print("  " + line)
     return 0
 
 
@@ -985,6 +1027,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--direction", type=int, default=None, help="方向 0..3（默认 0）")
     p.add_argument("--json", action="store_true", help="输出 JSON")
     p.set_defaults(func=cmd_lighting_set)
+
+    p = lsub.add_parser("theme", help="读取桌面主题颜色并设为键盘颜色")
+    add_lighting_target_args(p)
+    p.add_argument(
+        "--color-file",
+        default=None,
+        help="主题颜色文件（默认 ~/.local/state/quickshell/user/generated/color.txt）",
+    )
+    p.add_argument(
+        "--brightness",
+        type=int,
+        default=None,
+        help="亮度（GS3108T-PRO: 0..5，默认 5）",
+    )
+    p.add_argument("--speed", type=int, default=None, help="速度（GS3108T-PRO: 0..5，默认 3）")
+    p.add_argument("--direction", type=int, default=None, help="方向 0..3（默认 0）")
+    p.add_argument("--dry-run", action="store_true", help="只读取颜色，不写入键盘")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_lighting_theme)
 
     p = lsub.add_parser("keys", help="设置逐键 RGB 颜色（仅 USB 有线）")
     add_lighting_target_args(p)

@@ -419,6 +419,8 @@ python3 ganss-open-driver.py lighting modes
 python3 ganss-open-driver.py lighting set --effect breathing --color ff0000 \
     --brightness 5 --speed 3 --direction 0 --colorful 0 --mode 2.4g
 python3 ganss-open-driver.py lighting off
+python3 ganss-open-driver.py lighting theme --dry-run
+python3 ganss-open-driver.py lighting theme
 python3 ganss-open-driver.py lighting keys --key W=ff0000 --key Space=00ff00
 python3 ganss-open-driver.py lighting keys --all ff0000
 python3 ganss-open-driver.py lighting keys --clear
@@ -432,6 +434,23 @@ python3 ganss-open-driver.py lighting keys --show
 `keys` 选项：`--key KEY=COLOR`（可重复，按键名不区分大小写，也可用 `#记录编号`）、
 `--all COLOR`、`--clear`、`--show`、`--mode`、`--profile`、`--json`。逐键 RGB 仅支持
 USB 有线；本机颜色表保存在 `~/.config/ganss-open-driver/per-key-colors.json`。
+
+`theme` 读取桌面主题已经提取好的壁纸颜色，把它设为键盘的静态单色灯效：
+优先读取 `~/.local/state/quickshell/user/generated/color.txt`（matugen 的共享源颜色），
+文件不存在或暂时无效时回退到同目录 `colors.json` 的 `primary`。可用 `--color-file`
+指定其它颜色文件，`--dry-run` 只读取不写键盘，`--brightness` / `--speed` /
+`--direction` 覆盖默认值。仓库里的 `systemd/` 提供用户级 path + service 单元：
+`ganss-keyboard-theme.path` 监听 `color.txt` 变化，`ganss-keyboard-theme.service`
+在登录时执行一次，两者一起启用。安装示例（仓库不在 `~/project/ganss-open-driver`
+时同步修改单元里的路径）：
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp systemd/ganss-keyboard-theme.service systemd/ganss-keyboard-theme.path ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now ganss-keyboard-theme.service ganss-keyboard-theme.path
+systemctl --user status ganss-keyboard-theme.service
+```
 
 ---
 
@@ -541,6 +560,9 @@ lighting.save_key_colors(colors)
 │   └── protocol.md           # 三套实现共同的协议事实来源
 ├── samples/
 │   └── README.md             # 官方示例 GIF 的放置说明
+├── systemd/                  # 桌面主题颜色同步的用户级 systemd 单元
+│   ├── ganss-keyboard-theme.path
+│   └── ganss-keyboard-theme.service
 ├── tests/
 │   ├── test_windows_backend.py   # 用假 DLL 检查 Windows 后端结构
 │   └── test_python_core.py       # 型号、协议、通道选择、CLI 回归测试
@@ -549,6 +571,7 @@ lighting.save_key_colors(colors)
 │   ├── profiles.py           # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
 │   ├── protocol.py           # 屏幕协议、帧缓冲、数据包（平台无关）
 │   ├── lighting.py           # 键盘灯光协议（USB / 2.4G / 逐键 RGB）
+│   ├── theme.py              # 读取桌面主题提取的壁纸颜色
 │   ├── images.py             # 纯 Python GIF/PNG 解码与缩放
 │   ├── hid.py                # HID 抽象层、设备信息、命令收发
 │   ├── linux_hidraw.py       # Linux 原生后端

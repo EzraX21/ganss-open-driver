@@ -1,0 +1,10 @@
+[Unit]
+Description=Set GANSS keyboard lighting to the desktop theme color
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/project/ganss-open-driver
+ExecStart=/usr/bin/python3 %h/project/ganss-open-driver/ganss-open-driver.py lighting theme
+
+[Install]
+WantedBy=default.target

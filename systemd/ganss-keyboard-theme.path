@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch desktop theme color for GANSS keyboard lighting
+
+[Path]
+PathChanged=%h/.local/state/quickshell/user/generated/color.txt
+Unit=ganss-keyboard-theme.service
+
+[Install]
+WantedBy=default.target
