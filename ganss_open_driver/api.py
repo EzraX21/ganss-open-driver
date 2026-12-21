@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable, NamedTuple
 
-from . import hid, images, profiles, protocol
+from . import hid, images, lighting, profiles, protocol
 from .hid import DeviceInfo, HidError
 from .protocol import BULK_OUTPUT_LEN, CTRL_FEATURE_LEN, STREAM_LEN
 
@@ -428,6 +428,239 @@ def _upload_stream(
             _stream_send(raw, pkt, "数据 %d/%d" % (idx + 1, count), verify)
             time.sleep(0.002)
             _report("上传", idx + 1, count, progress)
+
+
+# --------------------------------------------------------------------------
+# 键盘灯光（官方 DeviceDriver.exe 旧版协议，只支持写入）
+# --------------------------------------------------------------------------
+
+
+class LightingTarget(NamedTuple):
+    """一次灯光操作要用的接口与型号。"""
+
+    mode: str  # "usb" / "2.4g"
+    dev: DeviceInfo
+    profile: profiles.DeviceProfile
+
+
+def find_lighting_target(
+    mode: str = "auto",
+    profile: profiles.DeviceProfile | None = None,
+) -> LightingTarget:
+    """找到键盘灯光接口。
+
+    接口识别规则与官方驱动一致：
+
+    * USB 有线：64 字节 Feature，usage_page=0xFF13 或产品名含 SONiX
+    * 2.4G：32 字节 Output，usage_page=0xFF60 或产品名含 2.4G
+
+    ``auto`` 时优先 USB，找不到再用 2.4G。旧版灯光协议没有读取命令，
+    所以这里不再发送探测包，只根据接口描述判断。
+    """
+    if mode not in ("auto", "usb", "2.4g"):
+        raise ValueError("mode 必须是 auto / usb / 2.4g")
+
+    all_devices = hid.enumerate_devices()
+    if profile is not None:
+        candidates = [d for d in all_devices if profile.matches(d)]
+    else:
+        known = profiles.known_vidpids()
+        candidates = [d for d in all_devices if (d.vid, d.pid) in known]
+
+    def pick(devices: list[DeviceInfo]) -> tuple[str, DeviceInfo] | None:
+        usb = next((d for d in devices if lighting.is_usb_lighting_interface(d)), None)
+        wireless = next((d for d in devices if lighting.is_wireless_lighting_interface(d)), None)
+        if mode in ("auto", "usb") and usb is not None:
+            return "usb", usb
+        if mode in ("auto", "2.4g") and wireless is not None:
+            return "2.4g", wireless
+        return None
+
+    matched = pick(candidates)
+    if matched is None and profile is None:
+        matched = pick([d for d in all_devices if d.usage_page >= 0xFF00])
+
+    if matched is not None:
+        kind, dev = matched
+        chosen = profile or profiles.for_device(dev) or profiles.default_profile()
+        return LightingTarget(kind, dev, chosen)
+
+    hint = ""
+    if profile is not None:
+        hint = "\n指定型号：%s（%s）" % (profile.key, profile.screen_text())
+    if mode == "usb":
+        raise DeviceNotFound(
+            "没有找到 USB 有线灯光接口。\n"
+            "请插上 USB 线并把键盘切到有线模式，确认出现 Feature=64 字节、\n"
+            "usage_page=0xFF13（或产品名含 SONiX）的接口。" + hint
+        )
+    if mode == "2.4g":
+        raise DeviceNotFound(
+            "没有找到 2.4G 灯光接口。\n"
+            "请确认 2.4G 接收器已连接、键盘处于 2.4G 模式（FN+4），并出现\n"
+            "Output=32 字节、usage_page=0xFF60 的接口。" + hint
+        )
+    raise DeviceNotFound(
+        "没有找到键盘灯光接口。\n"
+        "有线模式需要 Feature=64 字节、usage_page=0xFF13 的接口；\n"
+        "2.4G 模式需要 Output=32 字节、usage_page=0xFF60 的接口。\n"
+        "可运行 `ganss-open-driver.py list --all` 查看当前接口。" + hint
+    )
+
+
+def set_light(
+    effect: lighting.LightEffect,
+    *,
+    mode: str = "auto",
+    profile: profiles.DeviceProfile | None = None,
+    target: LightingTarget | None = None,
+) -> lighting.LightEffect:
+    """把一条完整的灯效设置写到键盘，返回写入的设置。
+
+    这是灯光功能最底层的写接口：USB 走 64 字节 Feature 命令序列，
+    2.4G 走 32 字节 Output 帧。键盘没有读取命令，所以不会返回键盘里
+    原有的设置，调用方需要自己准备完整的 ``effect``。
+    """
+    target = target or find_lighting_target(mode, profile)
+    effect.validate(target.profile)
+    if target.mode == "usb":
+        with hid.open_feature(target.dev.path) as ch:
+            lighting.send_light_usb(ch, effect)
+    else:
+        with hid.open_raw(target.dev.path, input_len=target.dev.report_in + 1) as raw:
+            lighting.send_light_wireless(raw, effect)
+    return effect
+
+
+def _build_effect(
+    *,
+    effect_mode: int | str | None,
+    color,
+    colorful,
+    brightness: int | None,
+    speed: int | None,
+    direction: int | None,
+    base: lighting.LightEffect | None,
+) -> lighting.LightEffect:
+    """在 ``base`` 基础上合并本次要改的字段，未指定的字段保持 base 原值。"""
+    if base is None:
+        effect = lighting.default_effect()
+    else:
+        effect = lighting.LightEffect(
+            mode=base.mode,
+            red=base.red,
+            green=base.green,
+            blue=base.blue,
+            colorful=base.colorful,
+            brightness=base.brightness,
+            speed=base.speed,
+            direction=base.direction,
+        )
+    if effect_mode is not None:
+        effect.mode = lighting.resolve_mode(effect_mode)
+    if color is not None:
+        red, green, blue = lighting.parse_color(color)
+        effect.red, effect.green, effect.blue = red, green, blue
+        if colorful is None:
+            # 指定了颜色却没指定多彩开关时，默认关掉多彩让颜色能显示出来
+            effect.colorful = 0
+    if colorful is not None:
+        effect.colorful = lighting.parse_colorful(colorful)
+    if brightness is not None:
+        effect.brightness = int(brightness)
+    if speed is not None:
+        effect.speed = int(speed)
+    if direction is not None:
+        effect.direction = int(direction)
+    return effect
+
+
+def set_led_effect(
+    *,
+    effect_mode: int | str | None = None,
+    color=None,
+    colorful=None,
+    brightness: int | None = None,
+    speed: int | None = None,
+    direction: int | None = None,
+    base: lighting.LightEffect | None = None,
+    mode: str = "auto",
+    profile: profiles.DeviceProfile | None = None,
+    target: LightingTarget | None = None,
+) -> lighting.LightEffect:
+    """设置灯效，只修改传入的字段，其余字段取 ``base`` 或默认值。
+
+    注意：键盘没有读取当前灯效的命令，``base`` 必须由调用方提供（例如
+    界面上的当前状态）；不传时使用 :func:`lighting.default_effect` 的
+    默认值（静态恒亮、红色、亮度 5、速度 3、方向 0、多彩关闭），不会
+    保留键盘里之前设置的值。
+    """
+    target = target or find_lighting_target(mode, profile)
+    effect = _build_effect(
+        effect_mode=effect_mode,
+        color=color,
+        colorful=colorful,
+        brightness=brightness,
+        speed=speed,
+        direction=direction,
+        base=base,
+    )
+    effect.validate(target.profile)
+    return set_light(effect, target=target)
+
+
+def set_light_off(
+    mode: str = "auto",
+    profile: profiles.DeviceProfile | None = None,
+    target: LightingTarget | None = None,
+) -> lighting.LightEffect:
+    """关闭键盘背光（灯效模式 20）。"""
+    target = target or find_lighting_target(mode, profile)
+    effect = lighting.default_effect()
+    effect.mode = lighting.MODE_OFF
+    effect.validate(target.profile)
+    return set_light(effect, target=target)
+
+
+def _require_usb_lighting(target: LightingTarget) -> None:
+    if target.mode != "usb":
+        raise lighting.LightingError(
+            "逐键灯光只能通过 USB 有线写入。\n"
+            "请插上 USB 线并把键盘切到有线模式（2.4G 模式不支持逐键 RGB）。"
+        )
+
+
+def apply_per_key_colors(
+    colors,
+    *,
+    mode: str = "auto",
+    profile: profiles.DeviceProfile | None = None,
+    target: LightingTarget | None = None,
+) -> list[lighting.Rgb]:
+    """把 144 项逐键颜色表写到键盘（仅 USB 有线）。
+
+    ``colors`` 可以是 ``{记录编号: 颜色}`` 映射或完整序列，未提供的记录
+    按黑色处理。写入后键盘会切到实时灯光模式 0x80，按 FN+(-)/FN+(+)
+    可退出回键盘自己保存的灯效。
+    """
+    target = target or find_lighting_target(mode, profile)
+    _require_usb_lighting(target)
+    table = lighting.normalize_key_colors(colors)
+    with hid.open_feature(target.dev.path) as ch:
+        lighting.apply_per_key_usb(ch, table)
+    return table
+
+
+def clear_per_key_colors(
+    mode: str = "auto",
+    profile: profiles.DeviceProfile | None = None,
+    target: LightingTarget | None = None,
+) -> None:
+    """清空键盘里的逐键灯光数据（仅 USB 有线）。"""
+    target = target or find_lighting_target(mode, profile)
+    _require_usb_lighting(target)
+    with hid.open_feature(target.dev.path) as ch:
+        lighting.clear_per_key_usb(ch)
 
 
 # --------------------------------------------------------------------------

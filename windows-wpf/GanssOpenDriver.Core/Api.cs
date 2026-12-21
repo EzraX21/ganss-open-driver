@@ -21,6 +21,18 @@ public sealed class UploadException : Exception
     public UploadException(string message) : base(message) { }
 }
 
+public sealed class LightingException : Exception
+{
+    public LightingException(string message) : base(message) { }
+}
+
+public sealed class LightingTarget
+{
+    public string Mode = "";       // "usb" / "2.4g"
+    public DeviceInfo Dev = new();
+    public DeviceProfile Profile = Profiles.Default;
+}
+
 public sealed class UploadResult
 {
     public string Mode = "";        // "usb" / "2.4g"
@@ -309,5 +321,195 @@ public static class Api
     {
         var frames = ImageLoader.Load(path, stretch, maxFrames, profile);
         return UploadFrames(frames, delayOverrideMs, mode, slot, verify, profile, progress);
+    }
+
+    // ------------------------------------------------------------ 键盘灯光
+
+    /// <summary>判断接口是否为 USB 有线的 64 字节 Feature 灯光接口。</summary>
+    public static bool IsUsbLightingInterface(DeviceInfo d) =>
+        d.ReportFeat >= Lighting.UsbFeatureLen &&
+        (d.UsagePage == 0xFF13 ||
+         d.Product.Contains("sonix", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>判断接口是否为 2.4G 的 32 字节 Output 灯光接口。</summary>
+    public static bool IsWirelessLightingInterface(DeviceInfo d) =>
+        d.ReportOut == Lighting.WirelessFrameLen &&
+        (d.UsagePage == 0xFF60 ||
+         d.Product.Contains("2.4g", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>找到键盘灯光接口；auto 时优先 USB，找不到再用 2.4G。</summary>
+    public static LightingTarget FindLightingTarget(string mode = "auto",
+        DeviceProfile? profile = null)
+    {
+        if (mode is not ("auto" or "usb" or "2.4g"))
+            throw new ArgumentException("mode 必须是 auto / usb / 2.4g", nameof(mode));
+
+        var all = ListDevices(false);
+
+        LightingTarget? Pick(IEnumerable<DeviceInfo> devices)
+        {
+            DeviceInfo? usb = null, wireless = null;
+            foreach (var d in devices)
+            {
+                if (d.UsagePage < 0xFF00)
+                    continue;
+                if (usb == null && IsUsbLightingInterface(d))
+                    usb = d;
+                if (wireless == null && IsWirelessLightingInterface(d))
+                    wireless = d;
+            }
+            if (mode is "auto" or "usb" && usb != null)
+                return new LightingTarget
+                {
+                    Mode = "usb",
+                    Dev = usb,
+                    Profile = profile ?? Profiles.ForVidPid(usb.Vid, usb.Pid) ?? Profiles.Default,
+                };
+            if (mode is "auto" or "2.4g" && wireless != null)
+                return new LightingTarget
+                {
+                    Mode = "2.4g",
+                    Dev = wireless,
+                    Profile = profile ?? Profiles.ForVidPid(wireless.Vid, wireless.Pid) ?? Profiles.Default,
+                };
+            return null;
+        }
+
+        IEnumerable<DeviceInfo> candidates;
+        if (profile != null)
+            candidates = all.Where(d => profile.HasVidPid(d.Vid, d.Pid));
+        else
+            candidates = all.Where(d => Profiles.IsKnownVidPid(d.Vid, d.Pid));
+
+        var matched = Pick(candidates);
+        if (matched == null && profile == null)
+            matched = Pick(all.Where(d => d.UsagePage >= 0xFF00));
+        if (matched != null)
+            return matched;
+
+        string msg = mode switch
+        {
+            "usb" => "没有找到 USB 有线灯光接口。请插上 USB 线并把键盘切到有线模式，"
+                   + "确认出现 Feature=64 字节、usage_page=0xFF13（或产品名含 SONiX）的接口。",
+            "2.4g" => "没有找到 2.4G 灯光接口。请确认 2.4G 接收器已连接、键盘处于 2.4G 模式（FN+4），"
+                    + "并出现 Output=32 字节、usage_page=0xFF60 的接口。",
+            _ => "没有找到键盘灯光接口。有线需要 Feature=64、usage_page=0xFF13；"
+               + "2.4G 需要 Output=32、usage_page=0xFF60。",
+        };
+        throw new DeviceNotFoundException(msg);
+    }
+
+    private static void LightSendControl(IFeatureChannel ch, byte opcode,
+        ReadOnlySpan<byte> parms, bool readback)
+    {
+        ch.SendPayload(Protocol.MakePayload(opcode, parms));
+        if (readback)
+        {
+            Thread.Sleep(20);
+            ch.GetPayload(1000);
+        }
+    }
+
+    private static void SendLightUsb(IFeatureChannel ch, LightEffect effect)
+    {
+        effect.Validate();
+        LightSendControl(ch, 0x18, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0x13, new byte[] { 0, 0, 0, 0, 0, 0, 1 }, true);
+        ch.SendPayload(effect.ToUsbPayload());
+        Thread.Sleep(20);
+        ch.GetPayload(1000);
+        LightSendControl(ch, 0x02, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0xF0, ReadOnlySpan<byte>.Empty, false);
+    }
+
+    private static void SendLightWireless(IRawChannel raw, LightEffect effect)
+    {
+        effect.Validate();
+        raw.Write(effect.ToWirelessPayload());
+        Thread.Sleep(10);
+    }
+
+    /// <summary>写入完整灯效；返回写入的灯效。</summary>
+    public static LightEffect SetLight(LightEffect effect, string mode = "auto",
+        DeviceProfile? profile = null, LightingTarget? target = null)
+    {
+        target ??= FindLightingTarget(mode, profile);
+        effect.Validate(target.Profile);
+        if (target.Mode == "usb")
+        {
+            using var ch = Hid.OpenFeature(target.Dev.Path);
+            SendLightUsb(ch, effect);
+        }
+        else
+        {
+            using var raw = Hid.OpenRaw(target.Dev.Path, target.Dev.ReportIn + 1);
+            SendLightWireless(raw, effect);
+        }
+        return effect;
+    }
+
+    /// <summary>关闭背光（灯效模式 20）。</summary>
+    public static LightEffect SetLightOff(string mode = "auto",
+        DeviceProfile? profile = null, LightingTarget? target = null)
+    {
+        target ??= FindLightingTarget(mode, profile);
+        var effect = new LightEffect { Mode = Lighting.ModeOff };
+        return SetLight(effect, mode, profile, target);
+    }
+
+    private static LightingTarget RequireUsbLighting(string mode, DeviceProfile? profile,
+        LightingTarget? target)
+    {
+        target ??= FindLightingTarget(mode, profile);
+        if (target.Mode != "usb")
+            throw new LightingException(
+                "逐键灯光只能通过 USB 有线写入。请插上 USB 线并把键盘切到有线模式。");
+        return target;
+    }
+
+    /// <summary>把 144 项逐键颜色写到键盘（仅 USB 有线），返回实际颜色表。</summary>
+    public static List<Rgb> ApplyPerKeyColors(IReadOnlyList<Rgb>? colors,
+        string mode = "auto", DeviceProfile? profile = null,
+        LightingTarget? target = null)
+    {
+        var table = Lighting.NormalizeKeyColors(colors);
+        target = RequireUsbLighting(mode, profile, target);
+        var payload = Lighting.BuildPerKeyPayload(table);
+        using var ch = Hid.OpenFeature(target.Dev.Path);
+        LightSendControl(ch, 0x18, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0x13, new byte[] { 0, 0, 0, 0, 0, 0, 1 }, true);
+        var realtime = new byte[64];
+        realtime[0] = 0x80;
+        realtime[5] = 0x05;
+        realtime[9] = 0xAA;
+        realtime[10] = 0x55;
+        ch.SendPayload(realtime);
+        LightSendControl(ch, 0x02, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0xF0, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0x18, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0x23, new byte[] { 0, 0, 0, 0, 0, 0, 9 }, true);
+        for (int i = 0; i < Lighting.PerKeyChunkCount; i++)
+        {
+            var chunk = new byte[Lighting.PerKeyChunkLen];
+            Array.Copy(payload, i * Lighting.PerKeyChunkLen, chunk, 0,
+                Lighting.PerKeyChunkLen);
+            ch.SendPayload(chunk);
+        }
+        LightSendControl(ch, 0x02, ReadOnlySpan<byte>.Empty, true);
+        return table;
+    }
+
+    /// <summary>清空键盘里的逐键灯光数据（仅 USB 有线）。</summary>
+    public static void ClearPerKeyColors(string mode = "auto",
+        DeviceProfile? profile = null, LightingTarget? target = null)
+    {
+        target = RequireUsbLighting(mode, profile, target);
+        using var ch = Hid.OpenFeature(target.Dev.Path);
+        LightSendControl(ch, 0x19, ReadOnlySpan<byte>.Empty, true);
+        LightSendControl(ch, 0x15, new byte[] { 0, 0, 0, 0, 0, 0, 8 }, true);
+        var zero = new byte[64];
+        for (int i = 0; i < 8; i++)
+            ch.SendPayload(zero);
+        LightSendControl(ch, 0x02, ReadOnlySpan<byte>.Empty, true);
     }
 }

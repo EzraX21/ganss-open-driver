@@ -17,6 +17,9 @@ public partial class MainWindow : Window
         foreach (var p in Profiles.All)
             ProfileBox.Items.Add($"{p.Key}（{p.ScreenW}x{p.ScreenH}）");
         ProfileBox.SelectedIndex = 0;
+        foreach (var m in Lighting.Modes)
+            EffectBox.Items.Add($"{m.Value}  {m.Name}");
+        EffectBox.SelectedIndex = 0;
         OnRefresh(this, new RoutedEventArgs());
         AppendLog("就绪。选择图片后点击“开始上传”。");
         AppendLog("提示：本工具只写屏幕内容，不刷固件。若 USB 模式无法打开设备，"
@@ -113,6 +116,52 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             AppendLog($"探测失败：{ex.Message}");
+        }
+    }
+
+    // ---------------------------------------------------------------- 键盘灯光
+
+    private void OnApplyLight(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var effect = new LightEffect();
+            int modeIndex = EffectBox.SelectedIndex;
+            if (modeIndex >= 0 && modeIndex < Lighting.Modes.Count)
+                effect.Mode = Lighting.Modes[modeIndex].Value;
+            effect.Color = Lighting.ParseColor(ColorBox.Text);
+            effect.Colorful = ColorfulBox.IsChecked == true ? 1 : 0;
+            TryInt(BrightnessBox, 5, out int brightness);
+            TryInt(SpeedBox, 3, out int speed);
+            TryInt(DirectionBox, 0, out int direction);
+            effect.Brightness = brightness;
+            effect.Speed = speed;
+            effect.Direction = direction;
+
+            Api.SetLight(effect, ModeString, SelectedProfile);
+            AppendLog($"灯光已写入：{Lighting.ModeName(effect.Mode)}（{effect.Mode}），"
+                    + $"颜色 {Lighting.FormatColor(effect.Red, effect.Green, effect.Blue)}，"
+                    + $"多彩 {(effect.Colorful != 0 ? "开" : "关")}，亮度 {effect.Brightness}，"
+                    + $"速度 {effect.Speed}，方向 {effect.Direction}。");
+            SetStatus("灯光已应用");
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"灯光设置失败：{ex.Message}");
+        }
+    }
+
+    private void OnLightOff(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Api.SetLightOff(ModeString, SelectedProfile);
+            AppendLog($"已关闭背光（灯效模式 {Lighting.ModeOff}）。");
+            SetStatus("背光已关闭");
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"关闭背光失败：{ex.Message}");
         }
     }
 

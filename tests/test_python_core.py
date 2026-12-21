@@ -25,7 +25,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from ganss_open_driver import api, profiles, protocol  # noqa: E402
+from ganss_open_driver import api, lighting, profiles, protocol  # noqa: E402
 from ganss_open_driver.hid import DeviceInfo  # noqa: E402
 
 
@@ -353,6 +353,486 @@ class CliTests(unittest.TestCase):
 
         args = build_parser().parse_args(["udev", "--group", "users"])
         self.assertEqual(args.group, "users")
+
+
+class FakeFeatureChannel:
+    """记录 Feature 写入并返回 64 字节假回执的通道。"""
+
+    def __init__(self, response=None):
+        self.writes = []
+        self.reads = 0
+        self.response = (
+            response if response is not None else bytes([0x04, 0x00, 0x00, 0x01] + [0] * 60)
+        )
+
+    def send_payload(self, payload):
+        self.writes.append(bytes(payload))
+
+    def get_payload(self, timeout=1.0):
+        self.reads += 1
+        return self.response
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class FakeRawChannel:
+    """记录 Output 写入的假 2.4G 通道。"""
+
+    def __init__(self):
+        self.writes = []
+
+    def write(self, payload):
+        self.writes.append(bytes(payload))
+
+    def read(self, length, timeout_ms):
+        return b""
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+class LightingProtocolTests(unittest.TestCase):
+    def test_usb_payload_layout(self):
+        effect = lighting.LightEffect(
+            mode=7,
+            red=1,
+            green=2,
+            blue=3,
+            colorful=1,
+            brightness=4,
+            speed=2,
+            direction=1,
+        )
+        payload = effect.to_usb_payload()
+        self.assertEqual(len(payload), 64)
+        self.assertEqual(payload[0], 7)
+        self.assertEqual(payload[1:4], bytes([1, 2, 3]))
+        self.assertEqual(payload[8], 1)
+        self.assertEqual(payload[9], 4)
+        self.assertEqual(payload[10], 2)
+        self.assertEqual(payload[11], 1)
+        self.assertEqual(payload[14:16], bytes([0xAA, 0x55]))
+        self.assertEqual(payload[4:8], bytes(4))
+        self.assertEqual(payload[16:], bytes(48))
+
+    def test_wireless_payload_layout_and_checksum(self):
+        effect = lighting.LightEffect(
+            mode=11,
+            red=255,
+            green=128,
+            blue=0,
+            colorful=1,
+            brightness=5,
+            speed=3,
+            direction=2,
+        )
+        payload = effect.to_wireless_payload()
+        self.assertEqual(len(payload), 32)
+        self.assertEqual(payload[0:4], bytes([0x05, 0x10, 0x00, 11]))
+        self.assertEqual(payload[4:7], bytes([255, 128, 0]))
+        self.assertEqual(payload[11], 1)
+        self.assertEqual(payload[12], 5)
+        self.assertEqual(payload[13], 3)
+        self.assertEqual(payload[14], 2)
+        self.assertEqual(payload[17:19], bytes([0xAA, 0x55]))
+        self.assertEqual(payload[31], sum(payload[:31]) & 0xFF)
+
+    def test_send_light_usb_sequence(self):
+        ch = FakeFeatureChannel()
+        effect = lighting.LightEffect(mode=1, red=255, green=0, blue=0)
+        lighting.send_light_usb(ch, effect, delay=0)
+        self.assertEqual(len(ch.writes), 5)
+        self.assertEqual(ch.writes[0][:2], bytes([0x04, 0x18]))
+        self.assertEqual(ch.writes[1][:2], bytes([0x04, 0x13]))
+        self.assertEqual(ch.writes[1][8], 0x01)
+        self.assertEqual(ch.writes[2], effect.to_usb_payload())
+        self.assertEqual(ch.writes[3][:2], bytes([0x04, 0x02]))
+        self.assertEqual(ch.writes[4][:2], bytes([0x04, 0xF0]))
+        self.assertEqual(len(ch.writes[0]), 64)
+        self.assertEqual(len(ch.writes[1]), 64)
+        self.assertEqual(len(ch.writes[3]), 64)
+        self.assertEqual(len(ch.writes[4]), 64)
+        self.assertEqual(ch.reads, 4)
+
+    def test_send_light_wireless_sequence(self):
+        raw = FakeRawChannel()
+        effect = lighting.LightEffect(mode=1, red=0, green=255, blue=0)
+        lighting.send_light_wireless(raw, effect, delay=0)
+        self.assertEqual(raw.writes, [effect.to_wireless_payload()])
+
+    def test_per_key_payload_layout(self):
+        colors = [lighting.Rgb(0, 0, 0)] * lighting.PER_KEY_RECORD_COUNT
+        colors[39] = lighting.Rgb(255, 0, 0)
+        payload = lighting.build_per_key_payload(colors)
+        self.assertEqual(len(payload), 576)
+        self.assertEqual(payload[0:4], bytes([0, 0, 0, 0]))
+        offset = 39 * 4
+        self.assertEqual(payload[offset : offset + 4], bytes([39, 255, 0, 0]))
+        self.assertEqual(payload[572], 143)
+        self.assertEqual(payload[574:576], bytes([0xAA, 0x55]))
+
+    def test_apply_per_key_usb_sequence(self):
+        ch = FakeFeatureChannel()
+        payload = lighting.apply_per_key_usb(ch, {39: "ff0000"}, delay=0)
+        self.assertEqual(len(ch.writes), 17)
+        self.assertEqual(ch.writes[0][:2], bytes([0x04, 0x18]))
+        self.assertEqual(ch.writes[1][:2], bytes([0x04, 0x13]))
+        self.assertEqual(ch.writes[1][8], 0x01)
+        self.assertEqual(ch.writes[2][0], 0x80)
+        self.assertEqual(ch.writes[2][5], 0x05)
+        self.assertEqual(ch.writes[2][9], 0xAA)
+        self.assertEqual(ch.writes[2][10], 0x55)
+        self.assertEqual(ch.writes[3][:2], bytes([0x04, 0x02]))
+        self.assertEqual(ch.writes[4][:2], bytes([0x04, 0xF0]))
+        self.assertEqual(ch.writes[5][:2], bytes([0x04, 0x18]))
+        self.assertEqual(ch.writes[6][:2], bytes([0x04, 0x23]))
+        self.assertEqual(ch.writes[6][2], 0x00)
+        self.assertEqual(ch.writes[6][8], 0x09)
+        chunks = b"".join(ch.writes[7:16])
+        self.assertEqual(chunks, payload)
+        self.assertEqual(ch.writes[16][:2], bytes([0x04, 0x02]))
+        self.assertEqual(ch.reads, 7)
+
+    def test_clear_per_key_usb_sequence(self):
+        ch = FakeFeatureChannel()
+        lighting.clear_per_key_usb(ch, delay=0)
+        self.assertEqual(len(ch.writes), 11)
+        self.assertEqual(ch.writes[0][:2], bytes([0x04, 0x19]))
+        self.assertEqual(ch.writes[1][:2], bytes([0x04, 0x15]))
+        self.assertEqual(ch.writes[1][8], 0x08)
+        for chunk in ch.writes[2:10]:
+            self.assertEqual(chunk, bytes(64))
+        self.assertEqual(ch.writes[10][:2], bytes([0x04, 0x02]))
+        self.assertEqual(ch.reads, 3)
+
+    def test_mode_color_and_key_resolution(self):
+        self.assertEqual(lighting.resolve_mode("static"), 1)
+        self.assertEqual(lighting.resolve_mode("breathing"), 7)
+        self.assertEqual(lighting.resolve_mode("动态呼吸"), 7)
+        self.assertEqual(lighting.resolve_mode("wave"), 11)
+        self.assertEqual(lighting.resolve_mode("off"), 20)
+        self.assertEqual(lighting.resolve_mode("1"), 1)
+        self.assertEqual(lighting.resolve_mode("0x14"), 20)
+        self.assertEqual(lighting.resolve_mode(20), 20)
+        with self.assertRaises(ValueError):
+            lighting.resolve_mode(0)
+        with self.assertRaises(ValueError):
+            lighting.resolve_mode(21)
+        with self.assertRaises(ValueError):
+            lighting.resolve_mode("no-such-mode")
+        self.assertEqual(lighting.parse_color("#ff8000"), (255, 128, 0))
+        self.assertEqual(lighting.parse_color("f00"), (255, 0, 0))
+        self.assertEqual(lighting.parse_color("255,0,1"), (255, 0, 1))
+        self.assertEqual(lighting.parse_color("red"), (255, 0, 0))
+        self.assertEqual(lighting.parse_color("红"), (255, 0, 0))
+        with self.assertRaises(ValueError):
+            lighting.parse_color("#12")
+        with self.assertRaises(ValueError):
+            lighting.parse_color("256,0,0")
+        self.assertEqual(lighting.parse_colorful("0"), 0)
+        self.assertEqual(lighting.parse_colorful("1"), 1)
+        self.assertEqual(lighting.parse_colorful(True), 1)
+        self.assertEqual(lighting.parse_colorful("on"), 1)
+        self.assertEqual(lighting.parse_colorful("off"), 0)
+        self.assertEqual(lighting.parse_colorful("多彩"), 1)
+        self.assertEqual(lighting.parse_colorful("单色"), 0)
+        with self.assertRaises(ValueError):
+            lighting.parse_colorful("2")
+        self.assertEqual(lighting.resolve_key("W"), 39)
+        self.assertEqual(lighting.resolve_key("w"), 39)
+        self.assertEqual(lighting.resolve_key("Space"), 94)
+        self.assertEqual(lighting.resolve_key("Esc"), 1)
+        self.assertEqual(lighting.resolve_key("↑"), 101)
+        self.assertEqual(lighting.resolve_key("left"), 99)
+        self.assertEqual(lighting.resolve_key("Enter"), 85)
+        self.assertEqual(lighting.resolve_key("numpad_enter"), 106)
+        self.assertEqual(lighting.resolve_key("!1"), 20)
+        self.assertEqual(lighting.resolve_key("1"), 86)
+        self.assertEqual(lighting.resolve_key("#34"), 34)
+        self.assertEqual(lighting.resolve_key("led34"), 34)
+        with self.assertRaises(ValueError):
+            lighting.resolve_key("NoSuchKey")
+        with self.assertRaises(ValueError):
+            lighting.resolve_key("#144")
+
+    def test_validate_effect_ranges(self):
+        prof = profiles.default_profile()
+        effect = lighting.LightEffect(brightness=5, speed=5)
+        effect.validate(prof)
+        effect.brightness = 0
+        effect.speed = 0
+        effect.validate(prof)
+        effect.brightness = 6
+        with self.assertRaises(ValueError):
+            effect.validate(prof)
+        effect.brightness = 5
+        effect.speed = 6
+        with self.assertRaises(ValueError):
+            effect.validate(prof)
+        effect.speed = 3
+        effect.direction = 4
+        with self.assertRaises(ValueError):
+            effect.validate(prof)
+        effect.direction = 0
+        effect.colorful = 2
+        with self.assertRaises(ValueError):
+            effect.validate(prof)
+        effect.colorful = 0
+        effect.mode = 0
+        with self.assertRaises(ValueError):
+            effect.validate(prof)
+        effect.mode = 21
+        with self.assertRaises(ValueError):
+            effect.validate(prof)
+
+    def test_key_color_store_and_updates(self):
+        colors = [lighting.Rgb(0, 0, 0)] * lighting.PER_KEY_RECORD_COUNT
+        updated = lighting.apply_key_updates(colors, {39: lighting.Rgb(255, 0, 0)})
+        self.assertEqual(updated[39], (255, 0, 0))
+        self.assertEqual(updated[38], (0, 0, 0))
+        with self.assertRaises(ValueError):
+            lighting.apply_key_updates(colors, {144: lighting.Rgb(1, 1, 1)})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "per-key.json")
+            self.assertEqual(lighting.load_key_colors(path)[39], (0, 0, 0))
+            lighting.save_key_colors(updated, path)
+            loaded = lighting.load_key_colors(path)
+            self.assertEqual(loaded[39], (255, 0, 0))
+            self.assertEqual(loaded[38], (0, 0, 0))
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh)
+            self.assertEqual(data["colors"], {"39": "#FF0000"})
+
+    def test_interface_predicates(self):
+        devices = usb_devices()
+        self.assertTrue(lighting.is_usb_lighting_interface(devices[0]))
+        self.assertFalse(lighting.is_usb_lighting_interface(devices[1]))
+        self.assertFalse(lighting.is_usb_lighting_interface(devices[2]))
+        self.assertTrue(lighting.is_wireless_lighting_interface(devices[2]))
+        self.assertFalse(lighting.is_wireless_lighting_interface(devices[1]))
+        self.assertFalse(lighting.is_wireless_lighting_interface(devices[0]))
+        sonix = make_device(0x1111, 0x2222, 0, 0xFF00, 0, 0, 64, "SONiX Keyboard")
+        self.assertTrue(lighting.is_usb_lighting_interface(sonix))
+        wireless = make_device(0x1111, 0x2222, 0, 0xFF00, 32, 32, 0, "GS3108T-PRO 2.4G")
+        self.assertTrue(lighting.is_wireless_lighting_interface(wireless))
+
+
+class LightingTargetTests(unittest.TestCase):
+    def setUp(self):
+        self._patch = mock.patch.object(api.hid, "enumerate_devices", return_value=usb_devices())
+        self._patch.start()
+        self.addCleanup(self._patch.stop)
+
+    def test_usb_target(self):
+        target = api.find_lighting_target("usb")
+        self.assertEqual(target.mode, "usb")
+        self.assertEqual(target.dev.usage_page, 0xFF13)
+        self.assertEqual(target.dev.report_feat, 64)
+        self.assertEqual(target.profile.key, "GS3108T-PRO")
+
+    def test_2_4g_target(self):
+        target = api.find_lighting_target("2.4g")
+        self.assertEqual(target.mode, "2.4g")
+        self.assertEqual(target.dev.report_in, 32)
+        self.assertEqual(target.dev.report_out, 32)
+        self.assertEqual(target.dev.usage_page, 0xFF60)
+
+    def test_auto_prefers_usb(self):
+        target = api.find_lighting_target("auto")
+        self.assertEqual(target.mode, "usb")
+        only_wireless = [d for d in usb_devices() if d.usage_page != 0xFF13]
+        with mock.patch.object(api.hid, "enumerate_devices", return_value=only_wireless):
+            target = api.find_lighting_target("auto")
+        self.assertEqual(target.mode, "2.4g")
+
+    def test_profile_filter(self):
+        wanted = profiles.DeviceProfile(
+            key="WANTED",
+            name="Wanted",
+            usb=(0x1111, 0x2222),
+            screen_width=160,
+            screen_height=96,
+            max_frames=30,
+            head=0x80,
+        )
+        devices = [
+            make_device(0x1111, 0x2222, 3, 0xFF13, 64, 64, 64, "WANTED"),
+            make_device(0x05AC, 0x024F, 3, 0xFF13, 64, 64, 64, "OTHER"),
+        ]
+        with mock.patch.object(api.hid, "enumerate_devices", return_value=devices):
+            target = api.find_lighting_target("usb", profile=wanted)
+        self.assertIs(target.profile, wanted)
+        self.assertEqual(target.dev.vid, 0x1111)
+
+    def test_not_found(self):
+        with mock.patch.object(api.hid, "enumerate_devices", return_value=[]):
+            with self.assertRaises(api.DeviceNotFound):
+                api.find_lighting_target("auto")
+            with self.assertRaises(api.DeviceNotFound):
+                api.find_lighting_target("usb")
+            with self.assertRaises(api.DeviceNotFound):
+                api.find_lighting_target("2.4g")
+
+    def test_build_effect_merges_fields(self):
+        base = lighting.LightEffect(
+            mode=11,
+            red=0,
+            green=0,
+            blue=255,
+            colorful=1,
+            brightness=2,
+            speed=4,
+            direction=1,
+        )
+        effect = api._build_effect(
+            effect_mode="static",
+            color="ff0000",
+            colorful=None,
+            brightness=3,
+            speed=None,
+            direction=2,
+            base=base,
+        )
+        self.assertEqual(effect.mode, 1)
+        self.assertEqual(effect.rgb, (255, 0, 0))
+        self.assertEqual(effect.colorful, 0)
+        self.assertEqual(effect.brightness, 3)
+        self.assertEqual(effect.speed, 4)
+        self.assertEqual(effect.direction, 2)
+        defaulted = api._build_effect(
+            effect_mode=None,
+            color=None,
+            colorful="on",
+            brightness=None,
+            speed=None,
+            direction=None,
+            base=None,
+        )
+        self.assertEqual(defaulted.mode, lighting.DEFAULT_MODE)
+        self.assertEqual(defaulted.colorful, 1)
+        self.assertEqual(defaulted.brightness, lighting.DEFAULT_BRIGHTNESS)
+
+    def test_set_led_effect_usb_and_wireless(self):
+        profile = profiles.default_profile()
+        usb_target = api.LightingTarget("usb", usb_devices()[0], profile)
+        usb_ch = FakeFeatureChannel()
+        with mock.patch.object(api.hid, "open_feature", return_value=usb_ch) as opener:
+            effect = api.set_led_effect(
+                effect_mode="static",
+                color="00ff00",
+                brightness=4,
+                target=usb_target,
+            )
+        opener.assert_called_once_with("/dev/hidraw10")
+        self.assertEqual(effect.rgb, (0, 255, 0))
+        self.assertEqual(effect.brightness, 4)
+        self.assertEqual(usb_ch.writes[2], effect.to_usb_payload())
+
+        wireless_target = api.LightingTarget("2.4g", usb_devices()[2], profile)
+        raw = FakeRawChannel()
+        with mock.patch.object(api.hid, "open_raw", return_value=raw) as opener:
+            effect = api.set_led_effect(effect_mode="wave", color="ff0000", target=wireless_target)
+        opener.assert_called_once_with("/dev/hidraw5", input_len=33)
+        self.assertEqual(effect.mode, 11)
+        self.assertEqual(raw.writes, [effect.to_wireless_payload()])
+
+    def test_set_light_off(self):
+        target = api.LightingTarget("2.4g", usb_devices()[2], profiles.default_profile())
+        raw = FakeRawChannel()
+        with mock.patch.object(api.hid, "open_raw", return_value=raw):
+            effect = api.set_light_off(target=target)
+        self.assertEqual(effect.mode, 20)
+        self.assertEqual(raw.writes[0][3], 20)
+
+    def test_per_key_requires_usb(self):
+        profile = profiles.default_profile()
+        wireless_target = api.LightingTarget("2.4g", usb_devices()[2], profile)
+        with self.assertRaises(lighting.LightingError):
+            api.apply_per_key_colors({39: "ff0000"}, target=wireless_target)
+        with self.assertRaises(lighting.LightingError):
+            api.clear_per_key_colors(target=wireless_target)
+
+        usb_target = api.LightingTarget("usb", usb_devices()[0], profile)
+        ch = FakeFeatureChannel()
+        with mock.patch.object(api.hid, "open_feature", return_value=ch):
+            table = api.apply_per_key_colors({39: "ff0000"}, target=usb_target)
+        self.assertEqual(table[39], (255, 0, 0))
+        self.assertEqual(len(table), 144)
+        self.assertEqual(ch.writes[6][:2], bytes([0x04, 0x23]))
+        with mock.patch.object(
+            api.hid, "open_feature", return_value=FakeFeatureChannel()
+        ) as opener:
+            api.clear_per_key_colors(target=usb_target)
+        opener.assert_called_once_with("/dev/hidraw10")
+
+
+class LightingCliTests(unittest.TestCase):
+    def test_lighting_set_defaults(self):
+        from ganss_open_driver.ui import build_parser, cmd_lighting_set
+
+        args = build_parser().parse_args(["lighting", "set", "--color", "ff0000"])
+        self.assertIs(args.func, cmd_lighting_set)
+        self.assertEqual(args.mode, "auto")
+        self.assertEqual(args.color, "ff0000")
+        self.assertIsNone(args.effect)
+        self.assertIsNone(args.colorful)
+
+    def test_lighting_keys_args(self):
+        from ganss_open_driver.ui import build_parser, cmd_lighting_keys
+
+        args = build_parser().parse_args(
+            ["lighting", "keys", "--key", "W=ff0000", "--key", "A=00ff00", "--show"]
+        )
+        self.assertIs(args.func, cmd_lighting_keys)
+        self.assertEqual(args.key, ["W=ff0000", "A=00ff00"])
+        self.assertTrue(args.show)
+
+    def test_lighting_modes_command(self):
+        from ganss_open_driver.ui import build_parser, cmd_lighting_modes
+
+        args = build_parser().parse_args(["lighting", "modes"])
+        self.assertIs(args.func, cmd_lighting_modes)
+
+    def test_lighting_off_parser(self):
+        from ganss_open_driver.ui import build_parser, cmd_lighting_off
+
+        args = build_parser().parse_args(["lighting", "off", "--mode", "2.4g"])
+        self.assertIs(args.func, cmd_lighting_off)
+        self.assertEqual(args.mode, "2.4g")
+
+    def test_lighting_keys_merges_local_store(self):
+        from ganss_open_driver.ui import build_parser, cmd_lighting_keys
+
+        target = api.LightingTarget("usb", usb_devices()[0], profiles.default_profile())
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": tmp}),
+            mock.patch.object(api, "find_lighting_target", return_value=target),
+            mock.patch.object(api, "apply_per_key_colors", return_value=[]) as apply,
+        ):
+            args = build_parser().parse_args(["lighting", "keys", "--key", "W=ff0000"])
+            self.assertEqual(cmd_lighting_keys(args), 0)
+            args = build_parser().parse_args(["lighting", "keys", "--key", "A=00ff00"])
+            self.assertEqual(cmd_lighting_keys(args), 0)
+            sent = apply.call_args.args[0]
+            self.assertEqual(sent[39], (255, 0, 0))
+            self.assertEqual(sent[56], (0, 255, 0))
+            stored = lighting.load_key_colors()
+            self.assertEqual(stored[39], (255, 0, 0))
+            self.assertEqual(stored[56], (0, 255, 0))
 
 
 if __name__ == "__main__":

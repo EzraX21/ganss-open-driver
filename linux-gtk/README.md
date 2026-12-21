@@ -24,6 +24,7 @@
 | `src/hid.c` | Linux 原生 HID 后端（sysfs + hidraw + ioctl）。 |
 | `src/image.c` | 用 gdk-pixbuf 解码图片并统一成型号屏幕尺寸的 RGB888。 |
 | `src/upload.c` | 通道选择与上传流程（有线 / 2.4G）。 |
+| `src/lighting.c` | 键盘灯光协议（USB / 2.4G / 逐键 RGB）、模式表与按键表。 |
 | `src/cli.c` | 命令行前端 `ganss-open-driver-cli`（脚本化 / 真机验证）。 |
 | `src/main.c` | **图形界面** `ganss-open-driver-gtk`（GTK4 + libadwaita）。 |
 
@@ -84,6 +85,10 @@ sudo udevadm trigger
 界面里：刷新设备 → 选择型号 → 选择图片 → 选择连接方式 → 设置槽位 / 延迟 /
 最大帧数 → 开始上传；下方日志会显示每个接口信息和上传结果。
 
+“键盘灯光”区域可以设置灯效模式、颜色、多彩、亮度、速度、方向并应用到键盘，
+也可以关闭背光。旧版协议只能写入、不能读取当前灯效；逐键 RGB 请用命令行
+`lighting keys`。
+
 安装桌面入口与命令：
 
 ```bash
@@ -98,7 +103,19 @@ sudo make install          # 装到 /usr/local/bin 与 /usr/local/share/applicat
 ./ganss-open-driver-cli probe --mode usb --profile GS3108T-PRO
 ./ganss-open-driver-cli upload 图片.gif --mode usb --slot 1 --profile GS3108T-PRO
 ./ganss-open-driver-cli upload 图片.png --stretch --dry-run
+
+# 键盘灯光
+./ganss-open-driver-cli lighting modes
+./ganss-open-driver-cli lighting set --effect breathing --color ff0000 --brightness 5 --speed 3
+./ganss-open-driver-cli lighting off
+./ganss-open-driver-cli lighting keys --key W=ff0000 --key A=00ff00
+./ganss-open-driver-cli lighting keys --show
 ```
+
+`lighting set` 选项：`--effect`、`--color`、`--colorful`、`--brightness`、
+`--speed`、`--direction`、`--mode`、`--profile`。`lighting keys` 支持
+`--key KEY=COLOR`、`--all COLOR`、`--clear`、`--show`，仅 USB 有线；本机颜色表
+保存在 `~/.config/ganss-open-driver/per-key-colors.txt`。
 
 `upload` 选项：`--mode auto|usb|2.4g`、`--profile 型号`、`--slot N`、
 `--delay MS`、`--max-frames N`、`--stretch`、`--no-verify`、`--dry-run`。
@@ -153,3 +170,4 @@ if (ganss_open_driver_upload_image("animation.gif", "auto", 1, 0,
 | 协议层与 Python 版一致性 | ✅ 缓冲区 SHA256、RGB565、全部数据包逐字节一致 |
 | 内置型号表 / `--profile` | ✅ 编译 0 警告，`list --all` / `probe --profile` / `upload --profile` 正常 |
 | GIF 帧数与延迟 | ✅ 与 Python 版一致（34 帧，80/90ms） |
+| 键盘灯光协议与 CLI | ⚠️ 已编译通过，单元测试未建立，待真机确认灯效 |

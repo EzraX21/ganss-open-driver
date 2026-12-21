@@ -21,6 +21,10 @@ public sealed class DeviceProfile
     public int ScreenH { get; init; }
     public int MaxFrames { get; init; }
     public int Head { get; init; } = 0x100;     // gif_headlength，缓冲区头部长度
+    public int MinBrightness { get; init; } = 0; // 灯光亮度范围
+    public int MaxBrightness { get; init; } = 5;
+    public int MinSpeed { get; init; } = 0;      // 灯光速度范围
+    public int MaxSpeed { get; init; } = 5;
 
     public int FrameBytes => ScreenW * ScreenH * 2;
 

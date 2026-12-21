@@ -11,11 +11,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
 
-from . import __version__, api, hid, profiles, protocol
+from . import __version__, api, hid, lighting, profiles, protocol
 from .api import DeviceNotFound, UploadError
 from .images import ImageError
 
@@ -361,6 +362,205 @@ def cmd_udev(args) -> int:
 
 
 # --------------------------------------------------------------------------
+# 键盘灯光
+# --------------------------------------------------------------------------
+
+
+def _effect_lines(effect: lighting.LightEffect) -> list[str]:
+    """把灯效设置格式化成几行人类可读的中文文本"""
+    return [
+        "灯效：%s（%d）" % (lighting.mode_name(effect.mode), effect.mode),
+        "颜色：%s（%d,%d,%d）  多彩：%s"
+        % (
+            lighting.format_rgb(effect.red, effect.green, effect.blue),
+            effect.red,
+            effect.green,
+            effect.blue,
+            "开" if effect.colorful else "关",
+        ),
+        "亮度：%d  速度：%d  方向：%d" % (effect.brightness, effect.speed, effect.direction),
+    ]
+
+
+def _key_color_lines(colors, only_non_black: bool = True) -> list[str]:
+    """按按键名打印逐键颜色表，默认只显示非黑色项"""
+    lines = []
+    for key in lighting.KEYS:
+        color = colors[key.index]
+        if only_non_black and tuple(color) == (0, 0, 0):
+            continue
+        lines.append("  %-12s #%-3d %s" % (key.name, key.index, lighting.format_rgb(*color)))
+    return lines
+
+
+def cmd_lighting_set(args) -> int:
+    """lighting set：按命令行参数组装完整灯效并写入键盘"""
+    try:
+        profile = _resolve_arg_profile(args)
+    except ValueError as exc:
+        print(exc)
+        return 1
+    if not any(
+        value is not None
+        for value in (
+            args.effect,
+            args.color,
+            args.colorful,
+            args.brightness,
+            args.speed,
+            args.direction,
+        )
+    ):
+        print(
+            "至少指定一个设置项"
+            "（--effect / --color / --colorful / --brightness / --speed / --direction）。"
+        )
+        return 1
+    try:
+        target = api.find_lighting_target(args.mode, profile=profile)
+        effect = api.set_led_effect(
+            effect_mode=args.effect,
+            color=args.color,
+            colorful=args.colorful,
+            brightness=args.brightness,
+            speed=args.speed,
+            direction=args.direction,
+            mode=args.mode,
+            profile=profile,
+            target=target,
+        )
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("设置失败：%s" % exc)
+        return 1
+    if args.json:
+        print(json.dumps(effect.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print("已写入（%s，%s）：" % (_mode_text(target.mode), target.dev.path))
+        for line in _effect_lines(effect):
+            print("  " + line)
+        print("  提示：旧协议无法读取键盘当前灯效，未指定的字段使用默认值。")
+    return 0
+
+
+def cmd_lighting_keys(args) -> int:
+    """lighting keys：更新本机逐键颜色表并整表写入键盘（仅 USB）"""
+    try:
+        profile = _resolve_arg_profile(args)
+    except ValueError as exc:
+        print(exc)
+        return 1
+    if args.show:
+        try:
+            colors = lighting.load_key_colors()
+        except ValueError as exc:
+            print(exc)
+            return 1
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "saved": lighting.default_key_colors_path(),
+                        "colors": {
+                            str(i): lighting.format_rgb(*c)
+                            for i, c in enumerate(colors)
+                            if tuple(c) != (0, 0, 0)
+                        },
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            print("本机保存的逐键颜色（%s）：" % lighting.default_key_colors_path())
+            lines = _key_color_lines(colors)
+            print("\n".join(lines) if lines else "  全部为黑色")
+        return 0
+    try:
+        target = api.find_lighting_target(args.mode, profile=profile)
+        if args.clear:
+            api.clear_per_key_colors(target=target)
+            path = lighting.save_key_colors([lighting.Rgb(0, 0, 0)] * lighting.PER_KEY_RECORD_COUNT)
+            if args.json:
+                print(json.dumps({"cleared": True, "saved": path}, ensure_ascii=False, indent=2))
+            else:
+                print("已清空键盘逐键灯光数据，并重置本机颜色表：%s" % path)
+            return 0
+        updates: dict[int, lighting.Rgb] = {}
+        if args.all is not None:
+            color = lighting.parse_color(args.all)
+            updates.update({i: color for i in range(lighting.PER_KEY_RECORD_COUNT)})
+        for item in args.key or []:
+            if "=" not in item:
+                raise ValueError("按键颜色格式应为 KEY=COLOR：%r" % item)
+            key_text, color_text = item.split("=", 1)
+            index = lighting.resolve_key(key_text.strip())
+            updates[index] = lighting.parse_color(color_text.strip())
+        if not updates:
+            print("没有指定要修改的按键（使用 --key KEY=COLOR、--all COLOR 或 --clear）。")
+            return 1
+        if args.all is not None:
+            base = [lighting.Rgb(0, 0, 0)] * lighting.PER_KEY_RECORD_COUNT
+        else:
+            base = lighting.load_key_colors()
+        colors = lighting.apply_key_updates(base, updates)
+        api.apply_per_key_colors(colors, target=target)
+        path = lighting.save_key_colors(colors)
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("设置失败：%s" % exc)
+        return 1
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "target": target.mode,
+                    "device": target.dev.label(),
+                    "colors": {
+                        str(i): lighting.format_rgb(*c)
+                        for i, c in enumerate(colors)
+                        if tuple(c) != (0, 0, 0)
+                    },
+                    "saved": path,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    else:
+        print(
+            "已写入 %d 颗灯（%s，%s），本机颜色表：%s"
+            % (len(updates), _mode_text(target.mode), target.dev.path, path)
+        )
+        for index in sorted(updates):
+            color = updates[index]
+            print(
+                "  %-12s #%-3d %s" % (lighting.key_name(index), index, lighting.format_rgb(*color))
+            )
+        print("  逐键颜色仅支持 USB 有线；按 FN+(-) / FN+(+) 可退出实时灯光模式。")
+    return 0
+
+
+def cmd_lighting_off(args) -> int:
+    try:
+        profile = _resolve_arg_profile(args)
+        target = api.find_lighting_target(args.mode, profile=profile)
+        effect = api.set_light_off(target=target)
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("关闭背光失败：%s" % exc)
+        return 1
+    print("已关闭背光（灯效模式 %d，%s）。" % (effect.mode, _mode_text(target.mode)))
+    return 0
+
+
+def cmd_lighting_modes(_args) -> int:
+    """lighting modes：打印支持的灯效模式编号、英文 key 和中文名"""
+    print("%-5s %-12s %-10s %s" % ("VALUE", "KEY", "NAME", "ALIASES"))
+    print("-" * 72)
+    for mode in lighting.LED_MODES:
+        print("%-5d %-12s %-10s %s" % (mode.value, mode.key, mode.name, ", ".join(mode.aliases)))
+    return 0
+
+
+# --------------------------------------------------------------------------
 # 交互界面
 # --------------------------------------------------------------------------
 
@@ -530,6 +730,105 @@ def _menu_rollback() -> None:
     print("  已恢复官方示例，用时 %.1f 秒。" % result.seconds)
 
 
+def _menu_lighting_set() -> None:
+    print("\n-- 设置键盘灯光 --")
+    try:
+        target = api.find_lighting_target("auto")
+    except (api.DeviceNotFound, hid.HidError, OSError) as exc:
+        print("  未找到灯光接口：%s" % exc)
+        return
+    print("  接口：%s（%s，%s）" % (_mode_text(target.mode), target.profile.key, target.dev.path))
+    print("  可用灯效：%s" % "、".join("%s(%d)" % (m.key, m.value) for m in lighting.LED_MODES))
+    defaults = lighting.default_effect()
+    mode_text = _ask("灯效 key/编号", "static")
+    color_text = _ask("颜色（#rrggbb/颜色名）", "#FF0000")
+    colorful_text = _ask("多彩 0/1（开=1）", "0")
+    brightness_text = _ask(
+        "亮度 %d..%d" % (target.profile.min_brightness, target.profile.max_brightness),
+        str(defaults.brightness),
+    )
+    speed_text = _ask(
+        "速度 %d..%d" % (target.profile.min_speed, target.profile.max_speed),
+        str(defaults.speed),
+    )
+    direction_text = _ask("方向 0..3", str(defaults.direction))
+    try:
+        rgb = lighting.parse_color(color_text)
+        effect = lighting.LightEffect(
+            mode=lighting.resolve_mode(mode_text),
+            red=rgb.red,
+            green=rgb.green,
+            blue=rgb.blue,
+            colorful=lighting.parse_colorful(colorful_text),
+            brightness=int(brightness_text, 0),
+            speed=int(speed_text, 0),
+            direction=int(direction_text, 0),
+        )
+        effect.validate(target.profile)
+    except ValueError as exc:
+        print("  输入无效：%s" % exc)
+        return
+    if not _ask_yes_no("下发到键盘", True):
+        return
+    try:
+        api.set_light(effect, target=target)
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("  设置失败：%s" % exc)
+        return
+    print("  已写入：")
+    for line in _effect_lines(effect):
+        print("    " + line)
+
+
+def _menu_lighting_keys() -> None:
+    print("\n-- 设置单键颜色（仅 USB 有线） --")
+    print("  示例：W=ff0000,A=00ff00；或 all ff0000；或 clear；或 show")
+    text = _ask("按键颜色")
+    if not text:
+        return
+    try:
+        target = api.find_lighting_target("auto")
+        parts = text.replace(",", " ").split()
+        if len(parts) == 1 and parts[0].lower() == "show":
+            colors = lighting.load_key_colors()
+            lines = _key_color_lines(colors)
+            print("\n".join(lines) if lines else "  本机颜色表全部为黑色")
+            return
+        if len(parts) == 1 and parts[0].lower() == "clear":
+            api.clear_per_key_colors(target=target)
+            path = lighting.save_key_colors([lighting.Rgb(0, 0, 0)] * lighting.PER_KEY_RECORD_COUNT)
+            print("  已清空逐键灯光，本机颜色表：%s" % path)
+            return
+        updates: dict[int, lighting.Rgb] = {}
+        if len(parts) == 2 and parts[0].lower() == "all":
+            color = lighting.parse_color(parts[1])
+            updates.update({i: color for i in range(lighting.PER_KEY_RECORD_COUNT)})
+            base = [lighting.Rgb(0, 0, 0)] * lighting.PER_KEY_RECORD_COUNT
+        else:
+            base = lighting.load_key_colors()
+            for token in parts:
+                if "=" not in token:
+                    raise ValueError("无法识别的项：%r" % token)
+                key_text, color_text = token.split("=", 1)
+                updates[lighting.resolve_key(key_text)] = lighting.parse_color(color_text)
+        if not updates:
+            print("  没有修改任何按键。")
+            return
+        colors = lighting.apply_key_updates(base, updates)
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("  输入无效：%s" % exc)
+        return
+    if not _ask_yes_no("写入键盘（会切到实时灯光模式）", True):
+        return
+    try:
+        api.apply_per_key_colors(colors, target=target)
+        path = lighting.save_key_colors(colors)
+    except (api.DeviceNotFound, lighting.LightingError, hid.HidError, OSError, ValueError) as exc:
+        print("  设置失败：%s" % exc)
+        return
+    print("  已写入 %d 颗灯，本机颜色表：%s" % (len(updates), path))
+
+
 def run_interactive() -> int:
     _print_header()
     while True:
@@ -542,6 +841,9 @@ def run_interactive() -> int:
         print("  4  恢复官方示例")
         print("  5  显示 udev 规则")
         print("  6  查看支持的型号")
+        print("  7  设置键盘灯光")
+        print("  8  设置单键颜色")
+        print("  9  列出灯效模式")
         print("  0  退出")
         choice = _ask("请选择", "0")
         try:
@@ -565,6 +867,15 @@ def run_interactive() -> int:
             elif choice == "6":
                 print()
                 cmd_profiles(None)
+                _pause()
+            elif choice == "7":
+                _menu_lighting_set()
+                _pause()
+            elif choice == "8":
+                _menu_lighting_keys()
+                _pause()
+            elif choice == "9":
+                cmd_lighting_modes(None)
                 _pause()
             elif choice in ("0", "q", "quit", "exit"):
                 return 0
@@ -641,6 +952,60 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_udev)
 
     sub.add_parser("profiles", help="列出支持的型号").set_defaults(func=cmd_profiles)
+
+    lp = sub.add_parser("lighting", help="键盘 RGB 灯光设置（USB 有线 / 2.4G）")
+    lsub = lp.add_subparsers(dest="lighting_cmd")
+    lp.set_defaults(func=lambda _a: (lp.print_help(), 2)[1])
+
+    def add_lighting_target_args(p):
+        p.add_argument(
+            "--mode",
+            choices=["auto", "usb", "2.4g"],
+            default="auto",
+            help="连接方式（默认 auto）",
+        )
+        p.add_argument("--profile", default=None, help="型号（支持 @型号.json）")
+
+    p = lsub.add_parser("set", help="设置灯效 / 颜色 / 亮度 / 速度 / 方向")
+    add_lighting_target_args(p)
+    p.add_argument(
+        "--effect",
+        default=None,
+        help="灯效模式编号或名称，如 static/breathing/off/wave，见 lighting modes",
+    )
+    p.add_argument("--color", default=None, help="主色 #rrggbb / r,g,b / 颜色名")
+    p.add_argument("--colorful", default=None, help="多彩开关 0/1 或 on/off（默认关）")
+    p.add_argument(
+        "--brightness",
+        type=int,
+        default=None,
+        help="亮度（GS3108T-PRO: 0..5，默认 5）",
+    )
+    p.add_argument("--speed", type=int, default=None, help="速度（GS3108T-PRO: 0..5，默认 3）")
+    p.add_argument("--direction", type=int, default=None, help="方向 0..3（默认 0）")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_lighting_set)
+
+    p = lsub.add_parser("keys", help="设置逐键 RGB 颜色（仅 USB 有线）")
+    add_lighting_target_args(p)
+    p.add_argument(
+        "--key",
+        action="append",
+        default=[],
+        metavar="KEY=COLOR",
+        help="按键名或 #编号，可重复，如 W=ff0000",
+    )
+    p.add_argument("--all", default=None, metavar="COLOR", help="把所有灯设为同一颜色")
+    p.add_argument("--clear", action="store_true", help="清空键盘逐键灯光数据")
+    p.add_argument("--show", action="store_true", help="只显示本机保存的逐键颜色表")
+    p.add_argument("--json", action="store_true", help="输出 JSON")
+    p.set_defaults(func=cmd_lighting_keys)
+
+    p = lsub.add_parser("off", help="关闭键盘背光")
+    add_lighting_target_args(p)
+    p.set_defaults(func=cmd_lighting_off)
+
+    lsub.add_parser("modes", help="列出灯效模式").set_defaults(func=cmd_lighting_modes)
     return ap
 
 

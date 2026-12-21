@@ -22,6 +22,10 @@ static const ganss_open_driver_profile BUILTIN[] = {
         .screen_h = 135,
         .max_frames = 108,
         .head = 0x100,
+        .min_brightness = 0,
+        .max_brightness = 5,
+        .min_speed = 0,
+        .max_speed = 5,
     },
 };
 

@@ -22,9 +22,10 @@
 | `GanssOpenDriver.Core` | **核心库**（提供接口）。不含界面，可被任何 .NET 程序引用。 |
 | ├ `Profiles.cs` | 内置型号表（VID/PID、屏幕尺寸、头部长度、最大帧数）。 |
 | ├ `Protocol.cs` | 帧缓冲打包、RGB565、有线 / 2.4G 数据包（平台无关）。 |
+| ├ `Lighting.cs` | 键盘灯光协议（模式 / 颜色 / 逐键 RGB，纯协议层）。 |
 | ├ `Hid.cs` | Windows 原生 HID 后端（SetupAPI + hid.dll + kernel32）。 |
 | ├ `Images.cs` | 用 WPF `BitmapDecoder` 解码图片并统一成型号屏幕尺寸的 RGB888。 |
-| └ `Api.cs` | 高层接口 `ListDevices` / `FindTarget` / `UploadImage` / `SendCommand`。 |
+| └ `Api.cs` | 高层接口 `ListDevices` / `FindTarget` / `UploadImage` / `SendCommand` / `SetLight`。 |
 | `GanssOpenDriver.Wpf` | **图形界面**（WPF 窗口）。 |
 | `GanssOpenDriver.Cli` | 命令行前端 `ganss-open-driver`（脚本化 / 真机验证）。 |
 | `GanssOpenDriver.Tests` | 协议层回归测试（纯 `net8.0`，任何平台可跑）。 |
@@ -87,6 +88,10 @@ dotnet run --project GanssOpenDriver.Wpf
 刷新设备 → 选择型号 → 选择图片 → 选择连接方式 → 设置槽位 / 延迟 / 最大帧数
 → 开始上传。
 
+“键盘灯光”区域可以设置灯效模式、颜色、多彩、亮度、速度、方向并应用到键盘，
+也可以关闭背光。旧版协议只能写入、不能读取当前灯效；逐键 RGB 请用命令行
+`lighting keys`。
+
 ### 命令行
 
 ```powershell
@@ -95,7 +100,19 @@ ganss-open-driver list --all                    # 列出全部 HID 接口
 ganss-open-driver probe --mode usb --profile GS3108T-PRO
 ganss-open-driver upload 图片.gif --mode auto --slot 1 --profile GS3108T-PRO
 ganss-open-driver upload 图片.png --stretch --dry-run
+
+# 键盘灯光
+ganss-open-driver lighting modes
+ganss-open-driver lighting set --effect breathing --color ff0000 --brightness 5 --speed 3
+ganss-open-driver lighting off
+ganss-open-driver lighting keys --key W=ff0000 --key A=00ff00
+ganss-open-driver lighting keys --show
 ```
+
+`lighting set` 选项：`--effect`、`--color`、`--colorful`、`--brightness`、
+`--speed`、`--direction`、`--mode`、`--profile`。`lighting keys` 支持
+`--key KEY=COLOR`、`--all COLOR`、`--clear`、`--show`，仅 USB 有线；本机颜色表
+保存在 `%APPDATA%\ganss-open-driver\per-key-colors.json`。
 
 `upload` 选项：`--mode auto|usb|2.4g`、`--profile 型号`、`--slot N`、
 `--delay MS`、`--max-frames N`、`--stretch`、`--no-verify`、`--dry-run`。
@@ -142,6 +159,7 @@ Console.WriteLine(Convert.ToHexString(resp));
 | 有线模式屏幕上传 | ⚠️ 已实现，待 Windows 真机验证 |
 | 2.4G 模式屏幕上传 | ⚠️ 已实现，待 Windows 真机验证 |
 | 图片解码（GIF / PNG / …） | ⚠️ 用系统 `BitmapDecoder`，待真机验证 |
+| 键盘灯光（USB / 2.4G / 逐键） | ⚠️ 已实现并补协议测试，当前环境无 dotnet 未编译运行 |
 
 协议本身（帧缓冲、RGB565、有线与 2.4G 数据包、校验和）已由 `GanssOpenDriver.Tests`
 对照真机验证过的 Python 实现逐字节确认；剩下待验证的是 Windows 端的

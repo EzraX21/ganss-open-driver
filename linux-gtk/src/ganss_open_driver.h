@@ -55,6 +55,10 @@ typedef struct {
     int         screen_h;
     int         max_frames;
     unsigned    head;        /* gif_headlength，缓冲区头部长度 */
+    int         min_brightness; /* 灯光亮度范围，GS3108T-PRO 为 0..5 */
+    int         max_brightness;
+    int         min_speed;      /* 灯光速度范围，GS3108T-PRO 为 0..5 */
+    int         max_speed;
 } ganss_open_driver_profile;
 
 /* 默认型号（GS3108T-PRO）。 */
@@ -196,6 +200,98 @@ int  ganss_open_driver_upload_image(const char *path, const char *mode, int slot
                         int verify, const ganss_open_driver_profile *profile,
                         ganss_open_driver_progress_fn cb, void *user,
                         ganss_open_driver_upload_result *result, char **err);
+
+/* ---------------------------------------------------------------- 键盘灯光 */
+
+/* 灯效模式编号 1..20，20 = 关闭背光；RGB 顺序为 R、G、B。
+ * 旧版官方驱动协议只有写入命令，没有读取当前灯效的命令。 */
+#define GANSS_OPEN_DRIVER_LIGHT_MODE_MIN 1
+#define GANSS_OPEN_DRIVER_LIGHT_MODE_MAX 20
+#define GANSS_OPEN_DRIVER_LIGHT_MODE_OFF 20
+#define GANSS_OPEN_DRIVER_LIGHT_PAYLOAD_LEN 64
+#define GANSS_OPEN_DRIVER_WIRELESS_FRAME_LEN 32
+#define GANSS_OPEN_DRIVER_PER_KEY_RECORD_COUNT 144
+#define GANSS_OPEN_DRIVER_PER_KEY_PAYLOAD_LEN 576
+#define GANSS_OPEN_DRIVER_PER_KEY_CHUNK_LEN 64
+#define GANSS_OPEN_DRIVER_PER_KEY_CHUNK_COUNT 9
+#define GANSS_OPEN_DRIVER_KEY_COUNT 112
+
+/* 一条完整的灯效设置。官方驱动每次下发都是整包。 */
+typedef struct {
+    int     mode;        /* 1..20 */
+    uint8_t red;
+    uint8_t green;
+    uint8_t blue;
+    int     colorful;    /* 0 = 单色，1 = 多彩 */
+    int     brightness;  /* GS3108T-PRO: 0..5，5 = 高亮 */
+    int     speed;       /* GS3108T-PRO: 0..5 */
+    int     direction;   /* 0..3 */
+} ganss_open_driver_light_effect;
+
+/* 灯光接口与连接方式。 */
+typedef struct {
+    char mode[8];        /* "usb" / "2.4g" */
+    char profile[64];    /* 实际使用的型号 key */
+    ganss_open_driver_device dev;
+} ganss_open_driver_lighting_target;
+
+/* 灯效模式表项。 */
+typedef struct {
+    int         value;   /* 固件模式号 1..20 */
+    const char *key;     /* 英文 key，如 "breathing" */
+    const char *name;    /* 中文名，如 "动态呼吸" */
+} ganss_open_driver_light_mode;
+
+void ganss_open_driver_light_default(ganss_open_driver_light_effect *effect);
+int  ganss_open_driver_light_validate(const ganss_open_driver_light_effect *effect,
+                        const ganss_open_driver_profile *profile, char **err);
+int  ganss_open_driver_light_payload_usb(const ganss_open_driver_light_effect *effect,
+                        uint8_t out[64], char **err);
+int  ganss_open_driver_light_payload_wireless(const ganss_open_driver_light_effect *effect,
+                        uint8_t out[32], char **err);
+
+size_t ganss_open_driver_light_mode_count(void);
+const ganss_open_driver_light_mode *ganss_open_driver_light_mode_at(size_t index);
+const char *ganss_open_driver_light_mode_name(int mode);
+int  ganss_open_driver_light_resolve_mode(const char *text, int *mode, char **err);
+int  ganss_open_driver_parse_color(const char *text, uint8_t rgb[3], char **err);
+int  ganss_open_driver_parse_colorful(const char *text, int *colorful, char **err);
+
+/* 找到灯光接口；mode = "auto" / "usb" / "2.4g"。auto 优先 USB。 */
+int  ganss_open_driver_find_lighting_target(const char *mode,
+                        const ganss_open_driver_profile *profile,
+                        ganss_open_driver_lighting_target *target, char **err);
+void ganss_open_driver_lighting_target_free(ganss_open_driver_lighting_target *target);
+
+/* 写入完整灯效。used 可为 NULL；成功时填充实际使用的接口。 */
+int  ganss_open_driver_set_light(const char *mode,
+                        const ganss_open_driver_light_effect *effect,
+                        const ganss_open_driver_profile *profile,
+                        ganss_open_driver_lighting_target *used, char **err);
+int  ganss_open_driver_set_light_off(const char *mode,
+                        const ganss_open_driver_profile *profile,
+                        ganss_open_driver_lighting_target *used, char **err);
+
+/* 逐键 RGB（仅 USB 有线）。rgb144 为 144 条记录 × 3 字节 RGB，NULL 表示全黑。 */
+void ganss_open_driver_build_per_key_payload(const uint8_t *rgb144, uint8_t out[576]);
+int  ganss_open_driver_apply_per_key_colors(const uint8_t *rgb144,
+                        const char *mode,
+                        const ganss_open_driver_profile *profile,
+                        ganss_open_driver_lighting_target *used, char **err);
+int  ganss_open_driver_clear_per_key_colors(const char *mode,
+                        const ganss_open_driver_profile *profile,
+                        ganss_open_driver_lighting_target *used, char **err);
+
+/* 按键名 / #编号 → 逐键记录编号 0..143。 */
+int  ganss_open_driver_resolve_key(const char *text, int *index, char **err);
+const char *ganss_open_driver_key_name(int index);
+size_t ganss_open_driver_key_count(void);
+const char *ganss_open_driver_key_name_at(size_t i, int *index);
+
+/* 本机逐键颜色表（简单文本格式，每行 “记录编号 RRGGBB”）。 */
+int  ganss_open_driver_default_key_colors_path(char *buf, size_t buflen);
+int  ganss_open_driver_load_key_colors(const char *path, uint8_t rgb144[144 * 3], char **err);
+int  ganss_open_driver_save_key_colors(const char *path, const uint8_t rgb144[144 * 3], char **err);
 
 #ifdef __cplusplus
 }

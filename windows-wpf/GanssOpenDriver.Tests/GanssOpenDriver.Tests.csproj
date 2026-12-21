@@ -13,6 +13,7 @@
   <ItemGroup>
     <Compile Include="..\GanssOpenDriver.Core\Protocol.cs" Link="Protocol.cs" />
     <Compile Include="..\GanssOpenDriver.Core\Profiles.cs" Link="Profiles.cs" />
+    <Compile Include="..\GanssOpenDriver.Core\Lighting.cs" Link="Lighting.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -24,8 +24,8 @@ typedef struct {
     AdwActionRow  *imagerow;
     GtkButton     *imagebtn;
 
-    GtkDropDown   *mode;
-    GtkDropDown   *profile;
+    AdwComboRow   *mode;
+    AdwComboRow   *profile;
     AdwSpinRow    *slot;
     AdwSpinRow    *delay;
     AdwSpinRow    *maxframes;
@@ -36,6 +36,16 @@ typedef struct {
     GtkProgressBar *bar;
     GtkLabel      *status;
     GtkTextView   *log;
+
+    /* 键盘灯光控件 */
+    AdwComboRow   *light_effect;
+    GtkEntry      *light_color;
+    AdwSwitchRow  *light_colorful;
+    AdwSpinRow    *light_brightness;
+    AdwSpinRow    *light_speed;
+    AdwSpinRow    *light_direction;
+    GtkButton     *light_apply_btn;
+    GtkButton     *light_off_btn;
 
     int            busy;
 
@@ -81,7 +91,7 @@ static void set_status(App *a, const char *text)
 
 static const char *mode_string(App *a)
 {
-    switch (gtk_drop_down_get_selected(a->mode)) {
+    switch (adw_combo_row_get_selected(a->mode)) {
     case 1:  return "usb";
     case 2:  return "2.4g";
     default: return "auto";
@@ -90,7 +100,7 @@ static const char *mode_string(App *a)
 
 static const ganss_open_driver_profile *selected_profile(App *a)
 {
-    guint idx = gtk_drop_down_get_selected(a->profile);
+    guint idx = adw_combo_row_get_selected(a->profile);
     const ganss_open_driver_profile *p = ganss_open_driver_profile_at(idx);
     if (!p)
         p = ganss_open_driver_default_profile();
@@ -227,6 +237,72 @@ static void on_probe(GtkButton *btn, gpointer user)
 
     ganss_open_driver_device_free(&ctrl);
     ganss_open_driver_device_free(&bulk);
+}
+
+/* ------------------------------------------------------------ 键盘灯光 */
+
+static void on_light_apply(GtkButton *btn, gpointer user)
+{
+    (void)btn;
+    App *a = user;
+
+    ganss_open_driver_light_effect effect;
+    ganss_open_driver_light_default(&effect);
+
+    guint sel = adw_combo_row_get_selected(a->light_effect);
+    const ganss_open_driver_light_mode *mode =
+        ganss_open_driver_light_mode_at(sel);
+    if (mode)
+        effect.mode = mode->value;
+
+    uint8_t rgb[3];
+    char *err = NULL;
+    const char *color_text = gtk_editable_get_text(GTK_EDITABLE(a->light_color));
+    if (ganss_open_driver_parse_color(color_text, rgb, &err) != 0) {
+        log_append(a, "灯光颜色无效：%s", err ? err : color_text);
+        return;
+    }
+    effect.red = rgb[0];
+    effect.green = rgb[1];
+    effect.blue = rgb[2];
+    effect.colorful = adw_switch_row_get_active(a->light_colorful) ? 1 : 0;
+    effect.brightness = (int)adw_spin_row_get_value(a->light_brightness);
+    effect.speed = (int)adw_spin_row_get_value(a->light_speed);
+    effect.direction = (int)adw_spin_row_get_value(a->light_direction);
+
+    ganss_open_driver_lighting_target used;
+    if (ganss_open_driver_set_light(mode_string(a), &effect, selected_profile(a),
+                                    &used, &err) != 0) {
+        log_append(a, "灯光设置失败：%s", err ? err : "未知错误");
+        return;
+    }
+    log_append(a,
+               "灯光已写入（%s，%s）：%s（%d） 颜色 #%02X%02X%02X，多彩 %s，"
+               "亮度 %d，速度 %d，方向 %d",
+               used.mode, used.dev.path,
+               ganss_open_driver_light_mode_name(effect.mode), effect.mode,
+               effect.red, effect.green, effect.blue,
+               effect.colorful ? "开" : "关",
+               effect.brightness, effect.speed, effect.direction);
+    set_status(a, "灯光已应用");
+    ganss_open_driver_lighting_target_free(&used);
+}
+
+static void on_light_off(GtkButton *btn, gpointer user)
+{
+    (void)btn;
+    App *a = user;
+
+    char *err = NULL;
+    ganss_open_driver_lighting_target used;
+    if (ganss_open_driver_set_light_off(mode_string(a), selected_profile(a),
+                                        &used, &err) != 0) {
+        log_append(a, "关闭背光失败：%s", err ? err : "未知错误");
+        return;
+    }
+    log_append(a, "已关闭背光（%s，%s）。", used.mode, used.dev.path);
+    set_status(a, "背光已关闭");
+    ganss_open_driver_lighting_target_free(&used);
 }
 
 /* ------------------------------------------------------------ 上传 */
@@ -407,16 +483,16 @@ static GtkWidget *build_screen_group(App *a)
     adw_action_row_set_activatable_widget(a->imagerow, GTK_WIDGET(a->imagebtn));
     adw_preferences_group_add(group, GTK_WIDGET(a->imagerow));
 
-    a->mode = GTK_DROP_DOWN(adw_combo_row_new());
+    a->mode = ADW_COMBO_ROW(adw_combo_row_new());
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->mode), "连接方式");
     const char *modes[] = { "自动（推荐）", "仅有线 / USB", "仅 2.4G",
                             NULL };
     GtkStringList *ml = gtk_string_list_new(modes);
-    adw_combo_row_set_model(ADW_COMBO_ROW(a->mode), G_LIST_MODEL(ml));
+    adw_combo_row_set_model(a->mode, G_LIST_MODEL(ml));
     g_object_unref(ml);
     adw_preferences_group_add(group, GTK_WIDGET(a->mode));
 
-    a->profile = GTK_DROP_DOWN(adw_combo_row_new());
+    a->profile = ADW_COMBO_ROW(adw_combo_row_new());
     adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->profile), "型号");
     {
         GtkStringList *pl = gtk_string_list_new(NULL);
@@ -428,7 +504,7 @@ static GtkWidget *build_screen_group(App *a)
                      p->key, p->screen_w, p->screen_h);
             gtk_string_list_append(pl, label);
         }
-        adw_combo_row_set_model(ADW_COMBO_ROW(a->profile), G_LIST_MODEL(pl));
+        adw_combo_row_set_model(a->profile, G_LIST_MODEL(pl));
         g_object_unref(pl);
     }
     adw_preferences_group_add(group, GTK_WIDGET(a->profile));
@@ -455,6 +531,83 @@ static GtkWidget *build_screen_group(App *a)
     adw_action_row_set_subtitle(ADW_ACTION_ROW(a->stretch),
                                 "关闭时保持比例、四周加黑边");
     adw_preferences_group_add(group, GTK_WIDGET(a->stretch));
+
+    return GTK_WIDGET(group);
+}
+
+static GtkWidget *build_light_group(App *a)
+{
+    AdwPreferencesGroup *group = ADW_PREFERENCES_GROUP(
+        adw_preferences_group_new());
+    adw_preferences_group_set_title(group, "键盘灯光");
+    adw_preferences_group_set_description(group,
+        "USB 有线与 2.4G 均可写入灯效；旧协议不能读取键盘当前灯效，"
+        "未指定的字段使用界面默认值。逐键 RGB 请用命令行。");
+
+    a->light_effect = ADW_COMBO_ROW(adw_combo_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->light_effect), "灯效模式");
+    {
+        GtkStringList *ml = gtk_string_list_new(NULL);
+        for (size_t i = 0; i < ganss_open_driver_light_mode_count(); i++) {
+            const ganss_open_driver_light_mode *m =
+                ganss_open_driver_light_mode_at(i);
+            char label[128];
+            snprintf(label, sizeof(label), "%d  %s", m->value, m->name);
+            gtk_string_list_append(ml, label);
+        }
+        adw_combo_row_set_model(a->light_effect, G_LIST_MODEL(ml));
+        g_object_unref(ml);
+    }
+    adw_combo_row_set_selected(a->light_effect, 0);
+    adw_preferences_group_add(group, GTK_WIDGET(a->light_effect));
+
+    AdwActionRow *crow = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(crow), "颜色（#RRGGBB）");
+    a->light_color = GTK_ENTRY(gtk_entry_new());
+    gtk_editable_set_text(GTK_EDITABLE(a->light_color), "#FF0000");
+    gtk_editable_set_width_chars(GTK_EDITABLE(a->light_color), 10);
+    adw_action_row_add_suffix(crow, GTK_WIDGET(a->light_color));
+    adw_preferences_group_add(group, GTK_WIDGET(crow));
+
+    a->light_colorful = ADW_SWITCH_ROW(adw_switch_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->light_colorful), "多彩");
+    adw_action_row_set_subtitle(ADW_ACTION_ROW(a->light_colorful),
+                                "关闭时使用上面的颜色");
+    adw_preferences_group_add(group, GTK_WIDGET(a->light_colorful));
+
+    a->light_brightness = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, 5, 1));
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->light_brightness), "亮度");
+    adw_spin_row_set_value(a->light_brightness, 5);
+    adw_preferences_group_add(group, GTK_WIDGET(a->light_brightness));
+
+    a->light_speed = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, 5, 1));
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->light_speed), "速度");
+    adw_spin_row_set_value(a->light_speed, 3);
+    adw_preferences_group_add(group, GTK_WIDGET(a->light_speed));
+
+    a->light_direction = ADW_SPIN_ROW(adw_spin_row_new_with_range(0, 3, 1));
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(a->light_direction), "方向");
+    adw_spin_row_set_value(a->light_direction, 0);
+    adw_preferences_group_add(group, GTK_WIDGET(a->light_direction));
+
+    AdwActionRow *arow = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(arow), "应用灯光");
+    adw_action_row_set_subtitle(arow, "整包下发灯效；不会读取键盘当前设置");
+    a->light_apply_btn = GTK_BUTTON(gtk_button_new_with_label("应用到键盘"));
+    gtk_widget_add_css_class(GTK_WIDGET(a->light_apply_btn), "suggested-action");
+    g_signal_connect(a->light_apply_btn, "clicked", G_CALLBACK(on_light_apply), a);
+    adw_action_row_add_suffix(arow, GTK_WIDGET(a->light_apply_btn));
+    adw_action_row_set_activatable_widget(arow, GTK_WIDGET(a->light_apply_btn));
+    adw_preferences_group_add(group, GTK_WIDGET(arow));
+
+    AdwActionRow *orow = ADW_ACTION_ROW(adw_action_row_new());
+    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(orow), "关闭背光");
+    adw_action_row_set_subtitle(orow, "发送灯效模式 20");
+    a->light_off_btn = GTK_BUTTON(gtk_button_new_with_label("关闭背光"));
+    g_signal_connect(a->light_off_btn, "clicked", G_CALLBACK(on_light_off), a);
+    adw_action_row_add_suffix(orow, GTK_WIDGET(a->light_off_btn));
+    adw_action_row_set_activatable_widget(orow, GTK_WIDGET(a->light_off_btn));
+    adw_preferences_group_add(group, GTK_WIDGET(orow));
 
     return GTK_WIDGET(group);
 }
@@ -523,8 +676,8 @@ static void activate(GtkApplication *app, gpointer user)
     App *a = &g_app;
 
     a->win = ADW_APPLICATION_WINDOW(adw_application_window_new(app));
-    gtk_window_set_title(GTK_WINDOW(a->win), "GANSS 带屏键盘屏幕工具");
-    gtk_window_set_default_size(GTK_WINDOW(a->win), 620, 780);
+    gtk_window_set_title(GTK_WINDOW(a->win), "GANSS 带屏键盘工具");
+    gtk_window_set_default_size(GTK_WINDOW(a->win), 640, 980);
 
     AdwToolbarView *tv = ADW_TOOLBAR_VIEW(adw_toolbar_view_new());
     AdwHeaderBar *hb = ADW_HEADER_BAR(adw_header_bar_new());
@@ -539,6 +692,7 @@ static void activate(GtkApplication *app, gpointer user)
     gtk_widget_set_margin_end(box, 18);
     gtk_box_append(GTK_BOX(box), build_device_group(a));
     gtk_box_append(GTK_BOX(box), build_screen_group(a));
+    gtk_box_append(GTK_BOX(box), build_light_group(a));
     gtk_box_append(GTK_BOX(box), build_action_group(a));
     gtk_box_append(GTK_BOX(box), build_log_view(a));
 

@@ -6,6 +6,7 @@
 //   ganss-open-driver upload <图片> [--mode M] [--profile 型号] [--slot N]
 //                      [--delay MS] [--max-frames N] [--stretch] [--no-verify]
 //                      [--dry-run]
+//   ganss-open-driver lighting {set|off|modes|keys} ...
 
 using System.Globalization;
 using GanssOpenDriver.Core;
@@ -18,7 +19,7 @@ internal static class Program
     {
         if (args.Length < 1)
         {
-            Console.Error.WriteLine("用法：ganss-open-driver {list|probe|upload} ...");
+            Console.Error.WriteLine("用法：ganss-open-driver {list|probe|upload|lighting} ...");
             return 2;
         }
         return args[0] switch
@@ -27,6 +28,7 @@ internal static class Program
             "probe" => CmdProbe(GetOption(args, "--mode", "auto") ?? "auto",
                                 GetOption(args, "--profile", null)),
             "upload" => CmdUpload(args.Skip(1).ToArray()),
+            "lighting" => CmdLighting(args.Skip(1).ToArray()),
             _ => Unknown(args[0]),
         };
     }
@@ -189,6 +191,257 @@ internal static class Program
         catch (Exception ex)
         {
             Console.Error.WriteLine($"失败：{ex.Message}");
+            return 1;
+        }
+    }
+
+    // ---------------------------------------------------------------- 灯光
+
+    private static int CmdLighting(string[] args)
+    {
+        if (args.Length < 1)
+        {
+            Console.Error.WriteLine("用法：ganss-open-driver lighting {set|off|modes|keys} ...");
+            return 2;
+        }
+        return args[0] switch
+        {
+            "modes" => CmdLightingModes(),
+            "set" => CmdLightingSet(args.Skip(1).ToArray()),
+            "off" => CmdLightingOff(args.Skip(1).ToArray()),
+            "keys" => CmdLightingKeys(args.Skip(1).ToArray()),
+            _ => Unknown("lighting " + args[0]),
+        };
+    }
+
+    private static int CmdLightingModes()
+    {
+        Console.WriteLine($"{"VALUE",-5} {"KEY",-12} NAME");
+        Console.WriteLine(new string('-', 60));
+        foreach (var m in Lighting.Modes)
+            Console.WriteLine($"{m.Value,-5} {m.Key,-12} {m.Name}");
+        return 0;
+    }
+
+    private static int CmdLightingSet(string[] args)
+    {
+        string mode = "auto";
+        string? profileKey = null, effectText = null, colorText = null, colorfulText = null;
+        int brightness = -1, speed = -1, direction = -1;
+        bool any = false;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--mode" when i + 1 < args.Length: mode = args[++i]; break;
+                case "--profile" when i + 1 < args.Length: profileKey = args[++i]; break;
+                case "--effect" when i + 1 < args.Length:
+                    effectText = args[++i]; any = true; break;
+                case "--color" when i + 1 < args.Length:
+                    colorText = args[++i]; any = true; break;
+                case "--colorful" when i + 1 < args.Length:
+                    colorfulText = args[++i]; any = true; break;
+                case "--brightness" when i + 1 < args.Length:
+                    if (!int.TryParse(args[++i], out brightness))
+                    {
+                        Console.Error.WriteLine("亮度不是整数");
+                        return 2;
+                    }
+                    any = true;
+                    break;
+                case "--speed" when i + 1 < args.Length:
+                    if (!int.TryParse(args[++i], out speed))
+                    {
+                        Console.Error.WriteLine("速度不是整数");
+                        return 2;
+                    }
+                    any = true;
+                    break;
+                case "--direction" when i + 1 < args.Length:
+                    if (!int.TryParse(args[++i], out direction))
+                    {
+                        Console.Error.WriteLine("方向不是整数");
+                        return 2;
+                    }
+                    any = true;
+                    break;
+            }
+        }
+        if (!any)
+        {
+            Console.Error.WriteLine("至少指定一个设置项（--effect / --color / --colorful / --brightness / --speed / --direction）。");
+            return 2;
+        }
+        var profile = ResolveProfile(profileKey, out int rcp);
+        if (profile == null)
+            return rcp;
+        try
+        {
+            var effect = new LightEffect();
+            if (effectText != null)
+                effect.Mode = Lighting.ResolveMode(effectText);
+            if (colorText != null)
+            {
+                effect.Color = Lighting.ParseColor(colorText);
+                if (colorfulText == null)
+                    effect.Colorful = 0;
+            }
+            if (colorfulText != null)
+                effect.Colorful = Lighting.ParseColorful(colorfulText);
+            if (brightness >= 0)
+                effect.Brightness = brightness;
+            if (speed >= 0)
+                effect.Speed = speed;
+            if (direction >= 0)
+                effect.Direction = direction;
+
+            Api.SetLight(effect, mode, profile);
+            Console.WriteLine($"已写入（{mode}）：");
+            Console.WriteLine($"  灯效：{Lighting.ModeName(effect.Mode)}（{effect.Mode}）");
+            Console.WriteLine($"  颜色：{Lighting.FormatColor(effect.Red, effect.Green, effect.Blue)}" +
+                              $"（{effect.Red},{effect.Green},{effect.Blue}）  多彩：{(effect.Colorful != 0 ? "开" : "关")}");
+            Console.WriteLine($"  亮度：{effect.Brightness}  速度：{effect.Speed}  方向：{effect.Direction}");
+            Console.WriteLine("  提示：旧协议无法读取键盘当前灯效，未指定的字段使用默认值。");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"设置失败：{ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int CmdLightingOff(string[] args)
+    {
+        string mode = "auto";
+        string? profileKey = null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--mode" && i + 1 < args.Length)
+                mode = args[++i];
+            else if (args[i] == "--profile" && i + 1 < args.Length)
+                profileKey = args[++i];
+        }
+        var profile = ResolveProfile(profileKey, out int rcp);
+        if (profile == null)
+            return rcp;
+        try
+        {
+            Api.SetLightOff(mode, profile);
+            Console.WriteLine($"已关闭背光（灯效模式 {Lighting.ModeOff}）。");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"关闭背光失败：{ex.Message}");
+            return 1;
+        }
+    }
+
+    private static void PrintKeyColors(IReadOnlyList<Rgb> colors)
+    {
+        bool printed = false;
+        for (int i = 0; i < colors.Count; i++)
+        {
+            var c = colors[i];
+            if (c is { R: 0, G: 0, B: 0 })
+                continue;
+            Console.WriteLine($"  {Lighting.KeyName(i),-12} #{i,-3} {Lighting.FormatColor(c.R, c.G, c.B)}");
+            printed = true;
+        }
+        if (!printed)
+            Console.WriteLine("  全部为黑色");
+    }
+
+    private static int CmdLightingKeys(string[] args)
+    {
+        string mode = "auto";
+        string? profileKey = null, allColor = null;
+        bool clear = false, show = false;
+        var keySpecs = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--mode" when i + 1 < args.Length: mode = args[++i]; break;
+                case "--profile" when i + 1 < args.Length: profileKey = args[++i]; break;
+                case "--all" when i + 1 < args.Length: allColor = args[++i]; break;
+                case "--clear": clear = true; break;
+                case "--show": show = true; break;
+                case "--key" when i + 1 < args.Length: keySpecs.Add(args[++i]); break;
+            }
+        }
+        try
+        {
+            string path = Lighting.DefaultKeyColorsPath();
+            var colors = Lighting.LoadKeyColors(path);
+            if (show)
+            {
+                Console.WriteLine($"本机保存的逐键颜色（{path}）：");
+                PrintKeyColors(colors);
+                return 0;
+            }
+            var profile = ResolveProfile(profileKey, out int rcp);
+            if (profile == null)
+                return rcp;
+            if (clear)
+            {
+                Api.ClearPerKeyColors(mode, profile);
+                var black = Lighting.NormalizeKeyColors((IReadOnlyList<Rgb>?)null);
+                Lighting.SaveKeyColors(black, path);
+                Console.WriteLine($"已清空键盘逐键灯光数据，并重置本机颜色表：{path}");
+                return 0;
+            }
+            var updated = new bool[Lighting.PerKeyRecordCount];
+            int updatedCount = 0;
+            if (allColor != null)
+            {
+                var rgb = Lighting.ParseColor(allColor);
+                for (int i = 0; i < Lighting.PerKeyRecordCount; i++)
+                {
+                    colors[i] = rgb;
+                    updated[i] = true;
+                }
+                updatedCount = Lighting.PerKeyRecordCount;
+            }
+            foreach (var spec in keySpecs)
+            {
+                int eq = spec.IndexOf('=');
+                if (eq < 0)
+                {
+                    Console.Error.WriteLine($"按键颜色格式应为 KEY=COLOR：{spec}");
+                    return 2;
+                }
+                int index = Lighting.ResolveKey(spec[..eq]);
+                colors[index] = Lighting.ParseColor(spec[(eq + 1)..]);
+                if (!updated[index])
+                {
+                    updated[index] = true;
+                    updatedCount++;
+                }
+            }
+            if (updatedCount == 0)
+            {
+                Console.Error.WriteLine("没有指定要修改的按键（使用 --key KEY=COLOR、--all COLOR、--clear 或 --show）。");
+                return 2;
+            }
+            Api.ApplyPerKeyColors(colors, mode, profile);
+            Lighting.SaveKeyColors(colors, path);
+            Console.WriteLine($"已写入 {updatedCount} 颗灯，本机颜色表：{path}");
+            for (int i = 0; i < colors.Count; i++)
+            {
+                if (!updated[i])
+                    continue;
+                var c = colors[i];
+                Console.WriteLine($"  {Lighting.KeyName(i),-12} #{i,-3} {Lighting.FormatColor(c.R, c.G, c.B)}");
+            }
+            Console.WriteLine("  逐键颜色仅支持 USB 有线；按 FN+(-) / FN+(+) 可退出实时灯光模式。");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"设置失败：{ex.Message}");
             return 1;
         }
     }

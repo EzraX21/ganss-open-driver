@@ -64,13 +64,15 @@
 ## 功能
 
 - **屏幕换图**：把 GIF / PNG 上传到键盘 TFT，支持多帧动画与逐帧延迟。
+- **键盘灯光**：设置灯效模式（1..20）、颜色、多彩、亮度、速度、方向，支持关闭背光；
+  USB 有线与 2.4G 都支持，逐键 RGB 仅支持 USB 有线。
 - **多型号**：内置 GS3108T-PRO；用 `--profile` 选择型号，或用 JSON 文件描述
   尚未内置的型号（VID/PID、屏幕尺寸、缓冲区头部、最大帧数）。
 - **两种连接方式**：有线 USB（4096 字节批量通道）与 2.4G（32 字节流式通道）。
 - **纯标准库**：GIF / PNG 由内置解码器处理，不需要 Pillow、ImageMagick 或 hidapi。
 - **原生 HID**：Linux 直接操作 `/dev/hidraw*`，Windows 直接调用 `hid.dll` / `kernel32`。
 - **交互式界面**：不带参数运行会进入中文菜单，适合日常使用。
-- **命令行**：`list` / `probe` / `raw` / `init` / `lcd-upload` / `udev` / `profiles`，方便脚本化。
+- **命令行**：`list` / `probe` / `raw` / `init` / `lcd-upload` / `lighting` / `udev` / `profiles`，方便脚本化。
 - **安全回滚**：保留上传官方示例 GIF 的入口；上传前可 `--dry-run` 检查数据。
 
 ---
@@ -268,11 +270,15 @@ python3 ganss-open-driver.py
   4  恢复官方示例
   5  显示 udev 规则
   6  查看支持的型号
+  7  设置键盘灯光
+  8  设置单键颜色
+  9  列出灯效模式
   0  退出
 ```
 
 选择 `3`，按提示输入图片路径、连接方式、槽位和延迟即可。上传过程会显示进度条、
-速度和剩余时间。
+速度和剩余时间。选择 `7` 设置灯效模式 / 颜色 / 亮度 / 速度 / 方向，选择 `8`
+设置逐键 RGB（仅 USB 有线）。
 
 ### 命令行
 
@@ -294,6 +300,18 @@ python3 ganss-open-driver.py lcd-upload animation.gif --mode 2.4g
 
 # 只生成数据、不上传（调试）
 python3 ganss-open-driver.py lcd-upload animation.gif --dry-run --save out.bin
+
+# 设置键盘灯光（自动识别有线 / 2.4G）
+python3 ganss-open-driver.py lighting set --effect breathing --color ff0000 --brightness 5 --speed 3
+
+# 查看可用灯效模式
+python3 ganss-open-driver.py lighting modes
+
+# 关闭背光
+python3 ganss-open-driver.py lighting off
+
+# 设置逐键 RGB（仅 USB 有线，颜色表保存在本机）
+python3 ganss-open-driver.py lighting keys --key W=ff0000 --key A=00ff00
 ```
 
 ---
@@ -391,6 +409,30 @@ python3 ganss-open-driver.py profiles
 python3 ganss-open-driver.py udev | sudo tee /etc/udev/rules.d/99-ganss-open-driver.rules
 ```
 
+### `lighting`
+
+设置键盘 RGB 灯效。旧版官方驱动协议只能写入，**不能读取键盘当前灯效**，所以
+`lighting set` 未指定的字段使用默认值（静态恒亮、红色、亮度 5、速度 3、方向 0、多彩关闭）。
+
+```bash
+python3 ganss-open-driver.py lighting modes
+python3 ganss-open-driver.py lighting set --effect breathing --color ff0000 \
+    --brightness 5 --speed 3 --direction 0 --colorful 0 --mode 2.4g
+python3 ganss-open-driver.py lighting off
+python3 ganss-open-driver.py lighting keys --key W=ff0000 --key Space=00ff00
+python3 ganss-open-driver.py lighting keys --all ff0000
+python3 ganss-open-driver.py lighting keys --clear
+python3 ganss-open-driver.py lighting keys --show
+```
+
+`set` 选项：`--effect`（模式编号 / 英文 key / 中文名，见 `lighting modes`）、
+`--color`（`#rrggbb`、`r,g,b` 或颜色名）、`--colorful`（0/1）、`--brightness`（0..5）、
+`--speed`（0..5）、`--direction`（0..3）、`--mode auto|usb|2.4g`、`--profile`、`--json`。
+
+`keys` 选项：`--key KEY=COLOR`（可重复，按键名不区分大小写，也可用 `#记录编号`）、
+`--all COLOR`、`--clear`、`--show`、`--mode`、`--profile`、`--json`。逐键 RGB 仅支持
+USB 有线；本机颜色表保存在 `~/.config/ganss-open-driver/per-key-colors.json`。
+
 ---
 
 ## 图片要求
@@ -448,6 +490,29 @@ result = api.upload_buffer(data, frames, delays, mode="auto", slot=1, profile=pr
 dev = api.pick_device(path="/dev/hidraw10")
 ok, request, response = api.send_command(dev, 0x18)
 print(ok, response.hex())
+
+# 5. 键盘灯光（旧协议只能写入）
+from ganss_open_driver import lighting
+
+effect = lighting.LightEffect(
+    mode=lighting.resolve_mode("breathing"),
+    red=255,
+    green=0,
+    blue=0,
+    colorful=0,
+    brightness=5,
+    speed=3,
+    direction=0,
+)
+api.set_light(effect, mode="auto")
+api.set_led_effect(effect_mode="static", color="#00ff00", brightness=4)
+
+# 逐键 RGB（仅 USB 有线，颜色表保存在本机 JSON）
+colors = lighting.apply_key_updates(
+    lighting.load_key_colors(), {lighting.resolve_key("W"): lighting.Rgb(255, 0, 0)}
+)
+api.apply_per_key_colors(colors)
+lighting.save_key_colors(colors)
 ```
 
 主要异常：
@@ -483,6 +548,7 @@ print(ok, response.hex())
 │   ├── __init__.py           # 版本号
 │   ├── profiles.py           # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
 │   ├── protocol.py           # 屏幕协议、帧缓冲、数据包（平台无关）
+│   ├── lighting.py           # 键盘灯光协议（USB / 2.4G / 逐键 RGB）
 │   ├── images.py             # 纯 Python GIF/PNG 解码与缩放
 │   ├── hid.py                # HID 抽象层、设备信息、命令收发
 │   ├── linux_hidraw.py       # Linux 原生后端
@@ -497,12 +563,14 @@ print(ok, response.hex())
 │   ├── src/hid.c             # Linux HID 后端
 │   ├── src/image.c           # gdk-pixbuf 解码
 │   ├── src/upload.c          # 通道选择与上传
+│   ├── src/lighting.c        # 键盘灯光协议与按键表
 │   ├── src/cli.c             # 命令行 ganss-open-driver-cli
 │   ├── src/main.c            # GTK4 图形界面
 │   └── Makefile
 └── windows-wpf/              # Windows 原生版（C# + WPF）
     ├── GanssOpenDriver.Core/        # 核心库（提供接口）
-    │   └── Profiles.cs              # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
+    │   ├── Profiles.cs              # 键盘型号参数（VID/PID、屏幕尺寸、帧数）
+    │   └── Lighting.cs              # 键盘灯光协议（纯协议层）
     ├── GanssOpenDriver.Wpf/         # WPF 图形界面
     ├── GanssOpenDriver.Cli/         # 命令行 ganss-open-driver
     └── GanssOpenDriver.Tests/       # 协议层回归测试
@@ -565,6 +633,13 @@ report ID 字节；工具内部统一换算成“不含 report ID”的长度再
 0x100 + W*H*2  frame[1]
 ...
 ```
+
+### 键盘灯光
+
+- USB 有线：`usage_page=0xFF13`，64 字节 Feature，序列 `04 18 → 04 13 → 灯效数据包 → 04 02 → 04 F0`
+- 2.4G：`usage_page=0xFF60`，32 字节 Output，帧 `05 10 00 mode R G B ... AA 55 ... checksum`
+- 逐键 RGB：仅 USB 有线，`04 23` + 9 × 64 字节，144 条 `[key_index][R][G][B]` 记录
+- 完整字节布局与模式表见 [`docs/protocol.md`](docs/protocol.md) 第 9 节
 
 ---
 
@@ -649,6 +724,9 @@ sudo udevadm trigger
 | 内置 GIF 解码 | ✅ 与 ImageMagick 逐字节一致 | ✅ 同一份代码 |
 | 内置 PNG 解码 | ✅ 多种格式与 ImageMagick 逐字节一致 | ✅ 同一份代码 |
 | 多型号 / 自定义型号 | ✅ 单元测试 + 本机枚举验证 | ✅ 同一份代码 |
+| 键盘灯光（USB 灯效） | ⚠️ 已实现，待有线模式真机验证 | ⚠️ 已实现，未真机验证 |
+| 键盘灯光（2.4G 灯效） | ⚠️ 已写入设备，待目视确认灯效变化 | ⚠️ 已实现，未真机验证 |
+| 逐键 RGB（仅 USB） | ⚠️ 已实现，待有线模式真机验证 | ⚠️ 已实现，未真机验证 |
 
 Windows 后端在没有 Windows 机器的环境下用 `tests/test_windows_backend.py`
 （假的 kernel32 / hid / setupapi）做过结构冒烟测试，覆盖枚举、权限回退、
@@ -658,11 +736,12 @@ report ID 处理和 Feature 缓冲区长度；但这不能替代真机验证。
 
 | 功能 | Linux 原生版（C/GTK4） | Windows 原生版（C#/WPF） |
 | --- | --- | --- |
-| 编译 | ✅ 通过（0 警告 0 错误） | ✅ Linux 交叉编译通过（0 警告 0 错误） |
-| 协议层与 Python 版一致性 | ✅ 逐字节一致 | ✅ 8/8 回归测试通过 |
+| 编译 | ✅ 通过（0 警告 0 错误） | ⚠️ 当前环境无 dotnet，未编译 |
+| 协议层与 Python 版一致性 | ✅ 灯光模式 / 本机颜色表命令已运行 | ⚠️ 新增测试未运行 |
 | 设备枚举 / 探测 | ✅ 真机验证 | ⚠️ 待真机验证 |
 | 有线模式上传 | ✅ 真机验证 | ⚠️ 待真机验证 |
 | 2.4G 模式上传 | ✅ 真机验证 | ⚠️ 待真机验证 |
+| 键盘灯光 | ⚠️ 已实现并编译，待真机确认 | ⚠️ 已实现，未编译未真机验证 |
 
 已验证的测试素材：
 

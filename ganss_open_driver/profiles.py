@@ -49,6 +49,10 @@ class DeviceProfile:
     screen_height: int = 135
     max_frames: int = 108
     head: int = 0x100  # gif_headlength
+    min_brightness: int = 0
+    max_brightness: int = 5
+    min_speed: int = 0
+    max_speed: int = 5
 
     def __post_init__(self) -> None:
         if not str(self.key).strip():
@@ -77,6 +81,16 @@ class DeviceProfile:
             raise ValueError("head 至少为 2（1 字节帧数 + 至少 1 字节延迟）")
         if int(self.max_frames) > int(self.head) - 1:
             raise ValueError("max_frames 不能超过 head - 1，否则会覆盖帧数据")
+        if int(self.min_brightness) < 0 or int(self.min_brightness) > int(self.max_brightness):
+            raise ValueError(
+                "灯光亮度范围无效：%s..%s" % (self.min_brightness, self.max_brightness)
+            )
+        if int(self.max_brightness) > 255:
+            raise ValueError("灯光亮度不能超过 255")
+        if int(self.min_speed) < 0 or int(self.min_speed) > int(self.max_speed):
+            raise ValueError("灯光速度范围无效：%s..%s" % (self.min_speed, self.max_speed))
+        if int(self.max_speed) > 255:
+            raise ValueError("灯光速度不能超过 255")
 
     @property
     def frame_bytes(self) -> int:
@@ -128,6 +142,10 @@ class DeviceProfile:
             "screen_height": self.screen_height,
             "max_frames": self.max_frames,
             "head": self.head,
+            "min_brightness": self.min_brightness,
+            "max_brightness": self.max_brightness,
+            "min_speed": self.min_speed,
+            "max_speed": self.max_speed,
         }
 
 
@@ -148,6 +166,10 @@ BUILTIN_PROFILES: tuple[DeviceProfile, ...] = (
         screen_height=135,
         max_frames=108,
         head=0x100,
+        min_brightness=0,
+        max_brightness=5,
+        min_speed=0,
+        max_speed=5,
     ),
 )
 
@@ -328,6 +350,10 @@ def load_profile_file(path: str | os.PathLike[str]) -> DeviceProfile:
         screen_height=height,
         max_frames=_parse_int(data.get("max_frames"), "max_frames", 108),
         head=_parse_int(data.get("head"), "head", 0x100),
+        min_brightness=_parse_int(data.get("min_brightness"), "min_brightness", 0),
+        max_brightness=_parse_int(data.get("max_brightness"), "max_brightness", 5),
+        min_speed=_parse_int(data.get("min_speed"), "min_speed", 0),
+        max_speed=_parse_int(data.get("max_speed"), "max_speed", 5),
     )
 
 
