@@ -6,6 +6,7 @@
 //   逐键 RGB：仅 USB 有线，144 条 4 字节记录
 // 这套协议只有写入命令，不能读取键盘当前灯效。
 
+using System.IO;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
